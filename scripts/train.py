@@ -17,6 +17,9 @@ def _configure_vision_modules(model: Any, freeze_vision: bool, train_merger: boo
         is_merger = "merger" in lower_name or "multi_modal_projector" in lower_name
         is_vision = "visual" in lower_name or "vision_tower" in lower_name
         if is_merger:
+            # 4-bit bitsandbytes weights are stored as uint8 and cannot require gradients.
+            if not param.is_floating_point():
+                continue
             param.requires_grad = train_merger
         elif freeze_vision and is_vision:
             param.requires_grad = False

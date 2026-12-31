@@ -1,6 +1,9 @@
 from pathlib import Path
 
+import torch
+
 from scripts.push_hub import render_model_card, validate_release_dir
+from scripts.train import _configure_vision_modules
 
 
 def test_validate_release_artifacts_and_secret_block(tmp_path: Path):
@@ -29,3 +32,25 @@ def test_render_model_card():
     )
     assert "__REPO_ID__" not in card and "__BASE_MODEL__" not in card
     assert "chisanucha-plum/siamdoc-4b-gguf" in card
+
+
+def test_configure_vision_modules_skips_uint8_quantized_merger():
+    class FakeModel:
+        def __init__(self):
+            self.params = [
+                ("model.visual.merger.quant.weight", torch.zeros(4, dtype=torch.uint8)),
+                ("model.visual.merger.norm.weight", torch.ones(4, dtype=torch.float32)),
+                (
+                    "model.visual.blocks.0.weight",
+                    torch.ones(4, dtype=torch.float32, requires_grad=True),
+                ),
+            ]
+
+        def named_parameters(self):
+            return self.params
+
+    model = FakeModel()
+    _configure_vision_modules(model, freeze_vision=True, train_merger=True)
+    assert model.params[0][1].requires_grad is False
+    assert model.params[1][1].requires_grad is True
+    assert model.params[2][1].requires_grad is False

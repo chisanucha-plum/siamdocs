@@ -86,9 +86,13 @@ def main() -> None:
     parser.add_argument(
         "--mmproj", default="f16", help="Keep f16 or q8_0 for Thai diacritics/digits"
     )
+    parser.add_argument(
+        "--skip-merge", action="store_true", help="Reuse existing --merged-out directory"
+    )
     args = parser.parse_args()
 
-    merge_adapter(args.base, args.adapter, args.merged_out, dtype=args.dtype)
+    if not args.skip_merge:
+        merge_adapter(args.base, args.adapter, args.merged_out, dtype=args.dtype)
     if args.gguf_out and args.llama_cpp_dir:
         export_gguf(
             args.merged_out,
