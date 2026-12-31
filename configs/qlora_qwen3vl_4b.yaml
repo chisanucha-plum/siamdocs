@@ -1,0 +1,55 @@
+# QLoRA Training Config — Qwen3-VL-4B-Instruct (Primary target for 8 GB VRAM inference)
+model:
+  base_model: "Qwen/Qwen3-VL-4B-Instruct"
+  torch_dtype: "bfloat16"
+  attn_implementation: "sdpa"
+  load_in_4bit: true
+  bnb_4bit_quant_type: "nf4"
+  bnb_4bit_use_double_quant: true
+  bnb_4bit_compute_dtype: "bfloat16"
+
+lora:
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  bias: "none"
+  target_modules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+    - gate_proj
+    - up_proj
+    - down_proj
+  freeze_vision_encoder: true
+  train_merger_projector: true
+
+image:
+  min_pixels: 200704  # 256 * 28 * 28
+  max_pixels: 802816  # 1024 * 28 * 28 (~800K px)
+
+data:
+  train_file: "data/distilled/teacher_filtered.jsonl"
+  val_file: "data/splits/val.jsonl"
+  mode: "direct_json" # "direct_json" or "cot_json" (ablation)
+  max_seq_length: 4096
+
+training:
+  output_dir: "outputs/qwen3vl_4b_siamdoc"
+  num_train_epochs: 3
+  per_device_train_batch_size: 2
+  gradient_accumulation_steps: 8 # effective batch size = 16
+  per_device_eval_batch_size: 1
+  learning_rate: 2.0e-4
+  lr_scheduler_type: "cosine"
+  warmup_ratio: 0.05
+  weight_decay: 0.01
+  max_grad_norm: 1.0
+  bf16: true
+  gradient_checkpointing: true
+  logging_steps: 10
+  eval_strategy: "epoch"
+  save_strategy: "epoch"
+  save_total_limit: 2
+  seed: 42
+  report_to: "none"

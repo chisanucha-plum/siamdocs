@@ -1,0 +1,60 @@
+# Raw documents (protect PDPA / real business documents)
+data/raw/*
+!data/raw/.gitkeep
+!data/raw/manifest.example.jsonl
+
+# Large distilled raw artifacts (keep rejection_stats.json & scripts)
+data/distilled/*.jsonl
+!data/distilled/.gitkeep
+
+# Local evaluation outputs (keep .gitkeep; commit curated tables to report/tables/)
+eval/results/*
+!eval/results/.gitkeep
+
+# Model weights, adapters, GGUF exports, checkpoints
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.pth
+outputs/
+checkpoints/
+adapters/
+merged/
+models/
+
+# Python & tooling
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Secrets & environment
+.env
+.env.*
+!.env.example
+
+# LaTeX build artifacts
+report/*.aux
+report/*.bbl
+report/*.blg
+report/*.log
+report/*.out
+report/*.toc
+report/*.fls
+report/*.fdb_latexmk
+report/*.synctex.gz
+report/*.pdf
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SiamDoc Thai Financial Document Extraction Schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "doc_type",
+    "doc_number",
+    "issue_date",
+    "seller_name",
+    "seller_tax_id",
+    "buyer_name",
+    "buyer_tax_id",
+    "currency",
+    "subtotal",
+    "vat_amount",
+    "grand_total",
+    "line_items"
+  ],
+  "properties": {
+    "doc_type": {
+      "type": "string",
+      "enum": ["tax_invoice", "receipt", "delivery_note"]
+    },
+    "doc_number": {
+      "type": ["string", "null"]
+    },
+    "issue_date": {
+      "type": ["string", "null"],
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "seller_name": {
+      "type": ["string", "null"]
+    },
+    "seller_tax_id": {
+      "type": ["string", "null"],
+      "pattern": "^\\d{13}$"
+    },
+    "buyer_name": {
+      "type": ["string", "null"]
+    },
+    "buyer_tax_id": {
+      "type": ["string", "null"],
+      "pattern": "^\\d{13}$"
+    },
+    "currency": {
+      "type": "string",
+      "enum": ["THB", "USD", "EUR", "OTHER"]
+    },
+    "subtotal": {
+      "type": ["number", "null"]
+    },
+    "vat_amount": {
+      "type": ["number", "null"]
+    },
+    "grand_total": {
+      "type": ["number", "null"]
+    },
+    "line_items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["description", "quantity", "unit_price", "amount"],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": ["number", "null"]
+          },
+          "unit_price": {
+            "type": ["number", "null"]
+          },
+          "amount": {
+            "type": ["number", "null"]
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,30 @@
+# llama.cpp Inference Config — NVIDIA RTX 5060 (8 GB VRAM)
+hardware:
+  gpu_name: "NVIDIA RTX 5060"
+  vram_limit_gb: 8.0
+  poll_interval_ms: 50
+
+server:
+  base_url: "http://localhost:8080/v1"
+  model_alias: "siamdoc"
+  n_gpu_layers: 99        # Force full GPU offload (detect silent CPU offload via VRAM/TTFT)
+  ctx_size: 4096
+  cache_type_k: "q8_0"    # Crucial for keeping KV cache compact on 8 GB VRAM
+  cache_type_v: "q8_0"
+  flash_attn: true
+  threads: 6
+
+quantization:
+  llm_quant: "Q4_K_M"
+  mmproj_quant: "f16"     # Do NOT quantize mmproj below Q8_0 (degrades Thai diacritics/digits)
+
+image:
+  min_pixels: 200704      # 256 * 28 * 28
+  max_pixels: 802816      # Use 602112 (768 * 28 * 28) for 8B model
+
+decoding:
+  temperature: 0.0
+  max_tokens: 1536
+  use_json_grammar: false # Report unconstrained validity AND constrained (production) separately
+  mode: "direct_json"     # "direct_json" or "cot_json"
+  schema_path: "configs/schema.json"
