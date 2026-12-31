@@ -76,13 +76,16 @@ def push_to_hub(
 
     msg = commit_message or f"Upload SiamDoc ({artifact_type}) from {base_model}"
     if dry_run:
-        print(f"[dry-run] Validated {folder} ({artifact_type}) -> https://huggingface.co/{repo_id} (private={private})")
+        print(
+            f"[dry-run] Validated {folder} ({artifact_type}) -> "
+            f"https://huggingface.co/{repo_id} (private={private})"
+        )
         return
 
     try:
         from huggingface_hub import HfApi, create_repo
     except ImportError as exc:
-        raise SystemExit("Missing dependency. Install: pip install -e \".[hub]\"") from exc
+        raise SystemExit('Missing dependency. Install: pip install -e ".[hub]"') from exc
 
     create_repo(repo_id=repo_id, repo_type="model", private=private, exist_ok=True)
     HfApi().upload_folder(
@@ -108,9 +111,14 @@ def main() -> None:
     p.add_argument("--commit-message", default=None)
     a = p.parse_args()
     push_to_hub(
-        a.folder, a.repo_id, a.artifact_type, a.base_model,
-        card_template=a.card_template, private=a.private,
-        dry_run=a.dry_run, overwrite_card=a.overwrite_card,
+        a.folder,
+        a.repo_id,
+        a.artifact_type,
+        a.base_model,
+        card_template=a.card_template,
+        private=a.private,
+        dry_run=a.dry_run,
+        overwrite_card=a.overwrite_card,
         commit_message=a.commit_message,
     )
 

@@ -14,10 +14,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from common import load_jsonl, save_jsonl
+from common import FATAL_PARSE_PREFIXES, load_jsonl, save_jsonl
 from eval.metrics import parse_and_validate
-
-_FATAL_PARSE_PREFIXES = ("schema_error", "invalid_json", "markdown_fence", "missing_json", "json_root")
 
 
 def is_valid_thai_tax_id(tax_id: str) -> bool:
@@ -39,9 +37,12 @@ def check_distilled_record(
     max_year = dt.date.today().year if max_year is None else max_year
     warnings: list[str] = []
     parsed, reasons = parse_and_validate(
-        raw_output, schema, mode="cot_json" if require_think_block else "direct_json", require_think=require_think_block
+        raw_output,
+        schema,
+        mode="cot_json" if require_think_block else "direct_json",
+        require_think=require_think_block,
     )
-    if parsed is None or any(r.startswith(_FATAL_PARSE_PREFIXES) for r in reasons):
+    if parsed is None or any(r.startswith(FATAL_PARSE_PREFIXES) for r in reasons):
         return parsed, reasons, warnings
 
     if check_tax_id_checksum:
@@ -136,11 +137,22 @@ def main() -> None:
     p.add_argument("--no-tax-checksum", action="store_true")
     p.add_argument("--no-require-think", action="store_true")
     a = p.parse_args()
-    print(json.dumps(filter_file(
-        a.input, a.schema, a.out, a.stats,
-        arithmetic_tolerance=a.tolerance, min_year=a.min_year,
-        check_tax_id_checksum=not a.no_tax_checksum, require_think_block=not a.no_require_think,
-    ), ensure_ascii=False, indent=2))
+    print(
+        json.dumps(
+            filter_file(
+                a.input,
+                a.schema,
+                a.out,
+                a.stats,
+                arithmetic_tolerance=a.tolerance,
+                min_year=a.min_year,
+                check_tax_id_checksum=not a.no_tax_checksum,
+                require_think_block=not a.no_require_think,
+            ),
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
 
 
 if __name__ == "__main__":

@@ -60,7 +60,9 @@ class SiamDocVLDataset:
         if task == "code_grade":
             routed = build_submission_input(rec)
             images = [Image.open(p).convert("RGB") for p in routed["image_paths"]]
-            user_content = [{"type": "image"} for _ in images] + [{"type": "text", "text": routed["text"]}]
+            user_content = [{"type": "image"} for _ in images] + [
+                {"type": "text", "text": routed["text"]}
+            ]
         else:
             images = [Image.open(rec["image_path"]).convert("RGB")]
             user_content = [{"type": "image"}, {"type": "text", "text": USER_PROMPT}]
@@ -68,15 +70,32 @@ class SiamDocVLDataset:
         messages = [
             {"role": "system", "content": [{"type": "text", "text": system_prompt}]},
             {"role": "user", "content": user_content},
-            {"role": "assistant", "content": [{"type": "text", "text": format_target(rec, rec_mode)}]},
+            {
+                "role": "assistant",
+                "content": [{"type": "text", "text": format_target(rec, rec_mode)}],
+            },
         ]
-        return {"doc_id": rec.get("doc_id") or rec.get("submission_id"), "images": images, "messages": messages}
+        return {
+            "doc_id": rec.get("doc_id") or rec.get("submission_id"),
+            "images": images,
+            "messages": messages,
+        }
 
 
 def make_qwen3vl_collator(processor: Any, max_seq_length: int = 4096):
     def collate(batch: list[dict[str, Any]]) -> dict[str, Any]:
-        full_texts = [processor.apply_chat_template(ex["messages"], tokenize=False, add_generation_prompt=False) for ex in batch]
-        prompt_texts = [processor.apply_chat_template(ex["messages"][:-1], tokenize=False, add_generation_prompt=True) for ex in batch]
+        full_texts = [
+            processor.apply_chat_template(
+                ex["messages"], tokenize=False, add_generation_prompt=False
+            )
+            for ex in batch
+        ]
+        prompt_texts = [
+            processor.apply_chat_template(
+                ex["messages"][:-1], tokenize=False, add_generation_prompt=True
+            )
+            for ex in batch
+        ]
         flat_images = [img for ex in batch for img in ex["images"]]
         inputs = processor(
             text=full_texts,
@@ -90,7 +109,9 @@ def make_qwen3vl_collator(processor: Any, max_seq_length: int = 4096):
         if processor.tokenizer.pad_token_id is not None:
             labels[labels == processor.tokenizer.pad_token_id] = -100
         for i, p_text in enumerate(prompt_texts):
-            labels[i, : len(processor.tokenizer(p_text, add_special_tokens=False)["input_ids"])] = -100
+            labels[
+                i, : len(processor.tokenizer(p_text, add_special_tokens=False)["input_ids"])
+            ] = -100
         inputs["labels"] = labels
         return inputs
 

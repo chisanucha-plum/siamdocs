@@ -10,7 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 import unicodedata
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 try:
@@ -26,12 +26,42 @@ CURRENCY_RE = re.compile(r"(?:฿|บาท|THB|USD|EUR|,|\s)+", re.IGNORECASE)
 MISSING = {"", "-", "--", "n/a", "na", "none", "null", "ไม่มี", "ไม่ระบุ"}
 
 THAI_MONTHS = {
-    "ม.ค.": 1, "มค": 1, "มกราคม": 1, "ก.พ.": 2, "กพ": 2, "กุมภาพันธ์": 2,
-    "มี.ค.": 3, "มีค": 3, "มีนาคม": 3, "เม.ย.": 4, "เมย": 4, "เมษายน": 4,
-    "พ.ค.": 5, "พค": 5, "พฤษภาคม": 5, "มิ.ย.": 6, "มิย": 6, "มิถุนายน": 6,
-    "ก.ค.": 7, "กค": 7, "กรกฎาคม": 7, "ส.ค.": 8, "สค": 8, "สิงหาคม": 8,
-    "ก.ย.": 9, "กย": 9, "กันยายน": 9, "ต.ค.": 10, "ตค": 10, "ตุลาคม": 10,
-    "พ.ย.": 11, "พย": 11, "พฤศจิกายน": 11, "ธ.ค.": 12, "ธค": 12, "ธันวาคม": 12,
+    "ม.ค.": 1,
+    "มค": 1,
+    "มกราคม": 1,
+    "ก.พ.": 2,
+    "กพ": 2,
+    "กุมภาพันธ์": 2,
+    "มี.ค.": 3,
+    "มีค": 3,
+    "มีนาคม": 3,
+    "เม.ย.": 4,
+    "เมย": 4,
+    "เมษายน": 4,
+    "พ.ค.": 5,
+    "พค": 5,
+    "พฤษภาคม": 5,
+    "มิ.ย.": 6,
+    "มิย": 6,
+    "มิถุนายน": 6,
+    "ก.ค.": 7,
+    "กค": 7,
+    "กรกฎาคม": 7,
+    "ส.ค.": 8,
+    "สค": 8,
+    "สิงหาคม": 8,
+    "ก.ย.": 9,
+    "กย": 9,
+    "กันยายน": 9,
+    "ต.ค.": 10,
+    "ตค": 10,
+    "ตุลาคม": 10,
+    "พ.ย.": 11,
+    "พย": 11,
+    "พฤศจิกายน": 11,
+    "ธ.ค.": 12,
+    "ธค": 12,
+    "ธันวาคม": 12,
 }
 _CORP_SUBS = (
     (re.compile(r"บ\.?ม\.?จ\.?\s*"), "บริษัท "),
@@ -126,9 +156,14 @@ def normalize_number(value: Any, decimals: int = 2) -> Decimal | None:
     if value is None or isinstance(value, bool):
         return None
     try:
-        num = value if isinstance(value, Decimal) else Decimal(
-            str(value) if isinstance(value, (int, float))
-            else CURRENCY_RE.sub("", ZW_RE.sub("", str(value)).translate(THAI_DIGITS))
+        num = (
+            value
+            if isinstance(value, Decimal)
+            else Decimal(
+                str(value)
+                if isinstance(value, (int, float))
+                else CURRENCY_RE.sub("", ZW_RE.sub("", str(value)).translate(THAI_DIGITS))
+            )
         )
     except InvalidOperation:
         return None

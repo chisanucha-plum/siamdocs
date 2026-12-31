@@ -1,6 +1,5 @@
 # Raw documents (protect PDPA / real business documents)
 data/raw/*
-!data/raw/.gitkeep
 !data/raw/manifest.example.jsonl
 
 # Large distilled raw artifacts (keep rejection_stats.json & scripts)

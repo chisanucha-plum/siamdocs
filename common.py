@@ -11,6 +11,13 @@ from typing import Any
 
 THINK_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL)
 JSON_TAG_RE = re.compile(r"<json>(.*?)</json>", re.DOTALL)
+FATAL_PARSE_PREFIXES = (
+    "schema_error",
+    "invalid_json",
+    "markdown_fence",
+    "missing_json",
+    "json_root",
+)
 
 SYSTEM_DIRECT = (
     "You are a precise Thai financial document extraction engine. "

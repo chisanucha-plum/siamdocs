@@ -24,14 +24,24 @@ def train(config_path: Path) -> None:
     try:
         import torch
         from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
-        from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig, Trainer, TrainingArguments
+        from transformers import (
+            AutoModelForImageTextToText,
+            AutoProcessor,
+            BitsAndBytesConfig,
+            Trainer,
+            TrainingArguments,
+        )
     except ImportError as exc:
-        raise SystemExit(f"Missing training dependency ({exc}). Install: pip install -e \".[train]\"") from exc
+        raise SystemExit(
+            f'Missing training dependency ({exc}). Install: pip install -e ".[train]"'
+        ) from exc
 
     cfg = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     m, l_cfg, img, d, tr = cfg["model"], cfg["lora"], cfg["image"], cfg["data"], cfg["training"]
 
-    processor = AutoProcessor.from_pretrained(m["base_model"], min_pixels=int(img["min_pixels"]), max_pixels=int(img["max_pixels"]))
+    processor = AutoProcessor.from_pretrained(
+        m["base_model"], min_pixels=int(img["min_pixels"]), max_pixels=int(img["max_pixels"])
+    )
     model = AutoModelForImageTextToText.from_pretrained(
         m["base_model"],
         quantization_config=BitsAndBytesConfig(
@@ -56,18 +66,29 @@ def train(config_path: Path) -> None:
             task_type="CAUSAL_LM",
         ),
     )
-    _configure_vision_modules(model, bool(l_cfg.get("freeze_vision_encoder", True)), bool(l_cfg.get("train_merger_projector", True)))
+    _configure_vision_modules(
+        model,
+        bool(l_cfg.get("freeze_vision_encoder", True)),
+        bool(l_cfg.get("train_merger_projector", True)),
+    )
     model.print_trainable_parameters()
 
     train_ds = SiamDocVLDataset(Path(d["train_file"]), mode=d["mode"])
-    eval_ds = SiamDocVLDataset(Path(d["val_file"]), mode=d["mode"]) if Path(d["val_file"]).exists() else None
+    eval_ds = (
+        SiamDocVLDataset(Path(d["val_file"]), mode=d["mode"])
+        if Path(d["val_file"]).exists()
+        else None
+    )
     args = TrainingArguments(
         **{k: v for k, v in tr.items() if k != "eval_strategy"},
         eval_strategy=tr["eval_strategy"] if eval_ds else "no",
         remove_unused_columns=False,
     )
     Trainer(
-        model=model, args=args, train_dataset=train_ds, eval_dataset=eval_ds,
+        model=model,
+        args=args,
+        train_dataset=train_ds,
+        eval_dataset=eval_ds,
         data_collator=make_qwen3vl_collator(processor, int(d["max_seq_length"])),
     ).train()
     model.save_pretrained(tr["output_dir"])

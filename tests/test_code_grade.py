@@ -20,8 +20,20 @@ def _valid_grade(total=8.0, max_total=10.0, verdict="pass", c1=5.0, c2=3.0):
             {"type": "edge_case", "location": "line 4", "description_th": "ไม่รองรับลิสต์ว่าง"}
         ],
         "criteria": [
-            {"name": "correctness", "score": c1, "max_score": 6.0, "evidence": "line 2-5", "feedback_th": "ตรรกะหลักถูกต้อง"},
-            {"name": "edge_cases", "score": c2, "max_score": 4.0, "evidence": "terminal screenshot", "feedback_th": "ขาดกรณีลิสต์ว่าง"},
+            {
+                "name": "correctness",
+                "score": c1,
+                "max_score": 6.0,
+                "evidence": "line 2-5",
+                "feedback_th": "ตรรกะหลักถูกต้อง",
+            },
+            {
+                "name": "edge_cases",
+                "score": c2,
+                "max_score": 4.0,
+                "evidence": "terminal screenshot",
+                "feedback_th": "ขาดกรณีลิสต์ว่าง",
+            },
         ],
         "total_score": total,
         "max_total_score": max_total,
@@ -36,7 +48,9 @@ def test_schema_code_grade_valid():
 
 
 def test_filter_accepts_consistent_grade_and_catches_bad_sum_and_verdict():
-    good_raw = f"<think>Traced output and summed 5+3=8.</think><json>{json.dumps(_valid_grade())}</json>"
+    good_raw = (
+        f"<think>Traced output and summed 5+3=8.</think><json>{json.dumps(_valid_grade())}</json>"
+    )
     parsed, reasons = check_code_grade_record(good_raw, SCHEMA)
     assert parsed is not None
     assert reasons == []
@@ -83,8 +97,16 @@ def test_evaluate_code_grade_metrics():
     p2 = _valid_grade(total=4.0, verdict="partial", c1=2.0, c2=2.0)
 
     records = [
-        {"submission_id": "s1", "ground_truth": g1, "raw_output": f"<think>ok</think><json>{json.dumps(g1)}</json>"},
-        {"submission_id": "s2", "ground_truth": g2, "raw_output": f"<think>ok</think><json>{json.dumps(p2)}</json>"},
+        {
+            "submission_id": "s1",
+            "ground_truth": g1,
+            "raw_output": f"<think>ok</think><json>{json.dumps(g1)}</json>",
+        },
+        {
+            "submission_id": "s2",
+            "ground_truth": g2,
+            "raw_output": f"<think>ok</think><json>{json.dumps(p2)}</json>",
+        },
     ]
     summary, errors = evaluate_code_grade_predictions(records, SCHEMA, mode="cot_json")
     assert errors == []

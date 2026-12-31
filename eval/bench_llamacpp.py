@@ -34,7 +34,9 @@ class VRAMMonitor:
 
     def _poll(self) -> None:
         while not self._stop.is_set():
-            self.peak_bytes = max(self.peak_bytes, pynvml.nvmlDeviceGetMemoryInfo(self._handle).used)
+            self.peak_bytes = max(
+                self.peak_bytes, pynvml.nvmlDeviceGetMemoryInfo(self._handle).used
+            )
             time.sleep(self.interval_s)
 
     def __enter__(self) -> VRAMMonitor:
@@ -51,7 +53,7 @@ class VRAMMonitor:
         self._stop.set()
         self._thread.join(timeout=2.0)
         pynvml.nvmlShutdown()
-        self.peak_gb = round(self.peak_bytes / (1024 ** 3), 3)
+        self.peak_gb = round(self.peak_bytes / (1024**3), 3)
 
 
 def run_llamacpp_inference(
@@ -66,7 +68,10 @@ def run_llamacpp_inference(
     client = OpenAI(base_url=server["base_url"], api_key="EMPTY")
     extra: dict[str, Any] = {}
     if dec.get("use_json_grammar") and schema is not None:
-        extra["response_format"] = {"type": "json_schema", "json_schema": {"name": "siamdoc", "schema": schema}}
+        extra["response_format"] = {
+            "type": "json_schema",
+            "json_schema": {"name": "siamdoc", "schema": schema},
+        }
 
     outputs, ttfts, totals = [], [], []
     with VRAMMonitor(poll_interval_ms=int(cfg["hardware"].get("poll_interval_ms", 50))) as mon:
@@ -80,7 +85,13 @@ def run_llamacpp_inference(
                 stream=True,
                 messages=[
                     {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": [{"type": "text", "text": USER_PROMPT}, {"type": "image_url", "image_url": {"url": img_url}}]},
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": USER_PROMPT},
+                            {"type": "image_url", "image_url": {"url": img_url}},
+                        ],
+                    },
                 ],
                 **extra,
             )
@@ -95,13 +106,15 @@ def run_llamacpp_inference(
             if ttft_ms is not None:
                 ttfts.append(ttft_ms)
             totals.append(total_ms)
-            outputs.append({
-                "doc_id": rec.get("doc_id"),
-                "ground_truth": rec["ground_truth"],
-                "raw_output": "".join(chunks),
-                "ttft_ms": round(ttft_ms, 2) if ttft_ms is not None else None,
-                "total_ms": round(total_ms, 2),
-            })
+            outputs.append(
+                {
+                    "doc_id": rec.get("doc_id"),
+                    "ground_truth": rec["ground_truth"],
+                    "raw_output": "".join(chunks),
+                    "ttft_ms": round(ttft_ms, 2) if ttft_ms is not None else None,
+                    "total_ms": round(total_ms, 2),
+                }
+            )
 
     return outputs, {
         "median_ttft_ms": round(statistics.median(ttfts), 2) if ttfts else None,

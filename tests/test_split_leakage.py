@@ -35,9 +35,15 @@ def test_split_has_zero_template_leakage_and_balanced_classes():
 
 def test_audit_detects_template_leakage():
     splits = {
-        "train": [{"doc_id": "1", "image_path": "a.png", "doc_type": "receipt", "template_id": "tpl_0"}],
-        "val": [{"doc_id": "2", "image_path": "b.png", "doc_type": "receipt", "template_id": "tpl_0"}],
-        "test": [{"doc_id": "3", "image_path": "c.png", "doc_type": "receipt", "template_id": "tpl_1"}],
+        "train": [
+            {"doc_id": "1", "image_path": "a.png", "doc_type": "receipt", "template_id": "tpl_0"}
+        ],
+        "val": [
+            {"doc_id": "2", "image_path": "b.png", "doc_type": "receipt", "template_id": "tpl_0"}
+        ],
+        "test": [
+            {"doc_id": "3", "image_path": "c.png", "doc_type": "receipt", "template_id": "tpl_1"}
+        ],
     }
     audit = audit_splits(splits, check_hashes=False)
     assert audit["zero_template_overlap"] is False

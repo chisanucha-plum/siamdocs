@@ -8,13 +8,13 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from common import load_jsonl, save_jsonl
+from common import FATAL_PARSE_PREFIXES, load_jsonl, save_jsonl
 from eval.metrics import parse_and_validate
 
-_FATAL_PREFIXES = ("schema_error", "invalid_json", "markdown_fence", "missing_json", "json_root")
 
-
-def expected_verdict(total: float, max_total: float, pass_ratio: float = 0.80, partial_ratio: float = 0.40) -> str:
+def expected_verdict(
+    total: float, max_total: float, pass_ratio: float = 0.80, partial_ratio: float = 0.40
+) -> str:
     ratio = total / max_total if max_total > 0 else 0.0
     if ratio >= pass_ratio:
         return "pass"
@@ -31,9 +31,12 @@ def check_code_grade_record(
     require_think_block: bool = True,
 ) -> tuple[dict[str, Any] | None, list[str]]:
     parsed, reasons = parse_and_validate(
-        raw_output, schema, mode="cot_json" if require_think_block else "direct_json", require_think=require_think_block
+        raw_output,
+        schema,
+        mode="cot_json" if require_think_block else "direct_json",
+        require_think=require_think_block,
     )
-    if parsed is None or any(r.startswith(_FATAL_PREFIXES) for r in reasons):
+    if parsed is None or any(r.startswith(FATAL_PARSE_PREFIXES) for r in reasons):
         return parsed, reasons
 
     criteria = parsed["criteria"]
@@ -46,7 +49,9 @@ def check_code_grade_record(
     if abs(sum(c["max_score"] for c in criteria) - parsed["max_total_score"]) > score_tolerance:
         reasons.append("max_total_score_sum_mismatch")
 
-    want = expected_verdict(parsed["total_score"], parsed["max_total_score"], pass_ratio, partial_ratio)
+    want = expected_verdict(
+        parsed["total_score"], parsed["max_total_score"], pass_ratio, partial_ratio
+    )
     if parsed["verdict"] != want:
         reasons.append(f"verdict_mismatch:{parsed['verdict']}!={want}")
 
@@ -71,9 +76,12 @@ def filter_code_grade_file(
 
     for rec in records:
         parsed, reasons = check_code_grade_record(
-            rec.get("raw_output", ""), schema,
-            score_tolerance=score_tolerance, pass_ratio=pass_ratio,
-            partial_ratio=partial_ratio, require_think_block=require_think_block,
+            rec.get("raw_output", ""),
+            schema,
+            score_tolerance=score_tolerance,
+            pass_ratio=pass_ratio,
+            partial_ratio=partial_ratio,
+            require_think_block=require_think_block,
         )
         if reasons:
             counts.update(r.split(":")[0] for r in reasons)
@@ -99,14 +107,26 @@ def main() -> None:
     p.add_argument("--input", type=Path, required=True)
     p.add_argument("--schema", type=Path, default=Path("configs/schema_code_grade.json"))
     p.add_argument("--out", type=Path, default=Path("data/distilled/code_grade_filtered.jsonl"))
-    p.add_argument("--stats", type=Path, default=Path("data/distilled/code_grade_rejection_stats.json"))
+    p.add_argument(
+        "--stats", type=Path, default=Path("data/distilled/code_grade_rejection_stats.json")
+    )
     p.add_argument("--tolerance", type=float, default=0.01)
     p.add_argument("--no-require-think", action="store_true")
     a = p.parse_args()
-    print(json.dumps(filter_code_grade_file(
-        a.input, a.schema, a.out, a.stats,
-        score_tolerance=a.tolerance, require_think_block=not a.no_require_think,
-    ), ensure_ascii=False, indent=2))
+    print(
+        json.dumps(
+            filter_code_grade_file(
+                a.input,
+                a.schema,
+                a.out,
+                a.stats,
+                score_tolerance=a.tolerance,
+                require_think_block=not a.no_require_think,
+            ),
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
 
 
 if __name__ == "__main__":

@@ -64,7 +64,12 @@ def test_normalize_document_full():
         "vat_amount": "70 บาท",
         "grand_total": 1070,
         "line_items": [
-            {"description": "สินค้า\u200b A", "quantity": "2", "unit_price": "500.0", "amount": "1,000"}
+            {
+                "description": "สินค้า\u200b A",
+                "quantity": "2",
+                "unit_price": "500.0",
+                "amount": "1,000",
+            }
         ],
     }
     norm = normalize_document(doc)

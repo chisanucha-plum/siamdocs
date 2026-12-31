@@ -19,17 +19,32 @@ from common import JSON_TAG_RE, THINK_RE
 from eval.normalizer import normalize_document
 
 HEADER_FIELDS = (
-    "doc_type", "doc_number", "issue_date", "seller_name", "seller_tax_id",
-    "buyer_name", "buyer_tax_id", "currency", "subtotal", "vat_amount", "grand_total",
+    "doc_type",
+    "doc_number",
+    "issue_date",
+    "seller_name",
+    "seller_tax_id",
+    "buyer_name",
+    "buyer_tax_id",
+    "currency",
+    "subtotal",
+    "vat_amount",
+    "grand_total",
 )
 LINE_ITEM_FIELDS = ("description", "quantity", "unit_price", "amount")
-NUMERIC_FIELDS = frozenset({"subtotal", "vat_amount", "grand_total", "quantity", "unit_price", "amount"})
+NUMERIC_FIELDS = frozenset(
+    {"subtotal", "vat_amount", "grand_total", "quantity", "unit_price", "amount"}
+)
 
 
-def extract_output_blocks(raw_text: str, mode: str = "direct_json") -> tuple[str | None, str | None]:
+def extract_output_blocks(
+    raw_text: str, mode: str = "direct_json"
+) -> tuple[str | None, str | None]:
     think = THINK_RE.search(raw_text)
     json_tag = JSON_TAG_RE.search(raw_text)
-    json_text = json_tag[1].strip() if json_tag else (raw_text.strip() if mode == "direct_json" else None)
+    json_text = (
+        json_tag[1].strip() if json_tag else (raw_text.strip() if mode == "direct_json" else None)
+    )
     return (think[1].strip() if think else None), json_text
 
 
@@ -53,11 +68,15 @@ def parse_and_validate(
         return None, [*errors, f"invalid_json: {exc.msg}"]
     if not isinstance(parsed, dict):
         return None, [*errors, "json_root_not_object"]
-    errors.extend(f"schema_error: {e.message}" for e in Draft202012Validator(schema).iter_errors(parsed))
+    errors.extend(
+        f"schema_error: {e.message}" for e in Draft202012Validator(schema).iter_errors(parsed)
+    )
     return parsed, errors
 
 
-def values_match(gt_val: Any, pred_val: Any, field: str, num_tol: Decimal = Decimal("0.01")) -> bool:
+def values_match(
+    gt_val: Any, pred_val: Any, field: str, num_tol: Decimal = Decimal("0.01")
+) -> bool:
     if gt_val is None or pred_val is None:
         return gt_val is None and pred_val is None
     if field in NUMERIC_FIELDS and isinstance(gt_val, Decimal) and isinstance(pred_val, Decimal):
@@ -82,7 +101,14 @@ def _update_counts(counts: list[int], gv: Any, pv: Any, field: str, num_tol: Dec
 def _prf(tp: int, fp: int, fn: int) -> dict[str, float]:
     p = tp / (tp + fp) if (tp + fp) else 0.0
     r = tp / (tp + fn) if (tp + fn) else 0.0
-    return {"precision": p, "recall": r, "f1": (2 * p * r / (p + r)) if (p + r) else 0.0, "tp": tp, "fp": fp, "fn": fn}
+    return {
+        "precision": p,
+        "recall": r,
+        "f1": (2 * p * r / (p + r)) if (p + r) else 0.0,
+        "tp": tp,
+        "fp": fp,
+        "fn": fn,
+    }
 
 
 def _non_empty_fields(item: dict[str, Any]) -> int:
@@ -97,11 +123,15 @@ def score_header_fields(
     normalized: bool = False,
 ) -> dict[str, Any]:
     per_field_counts = {f: [0, 0, 0] for f in HEADER_FIELDS}
-    for gt_raw, pred_raw in zip(gts, preds):
+    for gt_raw, pred_raw in zip(gts, preds, strict=True):
         gt = gt_raw if normalized else normalize_document(gt_raw)
-        pred = None if pred_raw is None else (pred_raw if normalized else normalize_document(pred_raw))
+        pred = (
+            None if pred_raw is None else (pred_raw if normalized else normalize_document(pred_raw))
+        )
         for f in HEADER_FIELDS:
-            _update_counts(per_field_counts[f], gt.get(f), pred.get(f) if pred else None, f, num_tol)
+            _update_counts(
+                per_field_counts[f], gt.get(f), pred.get(f) if pred else None, f, num_tol
+            )
 
     per_field = {f: _prf(*c) for f, c in per_field_counts.items()}
     totals = [sum(c[i] for c in per_field_counts.values()) for i in range(3)]
@@ -113,8 +143,14 @@ def score_header_fields(
 
 
 def _item_sim(gt_item: dict[str, Any], pred_item: dict[str, Any], num_tol: Decimal) -> float:
-    desc = SequenceMatcher(None, gt_item.get("description", ""), pred_item.get("description", "")).ratio()
-    amt = 1.0 if values_match(gt_item.get("amount"), pred_item.get("amount"), "amount", num_tol) else 0.0
+    desc = SequenceMatcher(
+        None, gt_item.get("description", ""), pred_item.get("description", "")
+    ).ratio()
+    amt = (
+        1.0
+        if values_match(gt_item.get("amount"), pred_item.get("amount"), "amount", num_tol)
+        else 0.0
+    )
     return 0.6 * desc + 0.4 * amt
 
 
@@ -126,9 +162,13 @@ def score_line_items(
     normalized: bool = False,
 ) -> dict[str, float]:
     counts = [0, 0, 0]
-    for gt_raw, pred_raw in zip(gts, preds):
+    for gt_raw, pred_raw in zip(gts, preds, strict=True):
         gt_items = (gt_raw if normalized else normalize_document(gt_raw))["line_items"]
-        pred_items = [] if pred_raw is None else (pred_raw if normalized else normalize_document(pred_raw))["line_items"]
+        pred_items = (
+            []
+            if pred_raw is None
+            else (pred_raw if normalized else normalize_document(pred_raw))["line_items"]
+        )
         if not gt_items or not pred_items:
             counts[1] += sum(_non_empty_fields(p) for p in pred_items)
             counts[2] += sum(_non_empty_fields(g) for g in gt_items)
@@ -136,12 +176,16 @@ def score_line_items(
 
         cost = [[1.0 - _item_sim(g, p, num_tol) for p in pred_items] for g in gt_items]
         row_ind, col_ind = linear_sum_assignment(cost)
-        for r, c in zip(row_ind, col_ind):
+        for r, c in zip(row_ind, col_ind, strict=True):
             for f in LINE_ITEM_FIELDS:
                 _update_counts(counts, gt_items[r].get(f), pred_items[c].get(f), f, num_tol)
 
-        counts[2] += sum(_non_empty_fields(g) for i, g in enumerate(gt_items) if i not in set(row_ind.tolist()))
-        counts[1] += sum(_non_empty_fields(p) for i, p in enumerate(pred_items) if i not in set(col_ind.tolist()))
+        counts[2] += sum(
+            _non_empty_fields(g) for i, g in enumerate(gt_items) if i not in set(row_ind.tolist())
+        )
+        counts[1] += sum(
+            _non_empty_fields(p) for i, p in enumerate(pred_items) if i not in set(col_ind.tolist())
+        )
     return _prf(*counts)
 
 
@@ -159,7 +203,9 @@ def evaluate_predictions(
 
     for rec in records:
         raw = rec.get("raw_output", "")
-        parsed, errors = parse_and_validate(raw, schema, mode=mode, require_think=(mode == "cot_json"))
+        parsed, errors = parse_and_validate(
+            raw, schema, mode=mode, require_think=(mode == "cot_json")
+        )
         gts.append(normalize_document(rec["ground_truth"]))
         if not errors and parsed is not None:
             strict_valid += 1

@@ -1,1 +1,0 @@
-"""SiamDoc training utilities."""

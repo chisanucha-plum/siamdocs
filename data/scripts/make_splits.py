@@ -50,7 +50,7 @@ def split_by_template(
     if len(groups) < 3:
         raise ValueError("Need at least 3 distinct template_id values.")
 
-    ratio_map = dict(zip(SPLIT_NAMES, ratios))
+    ratio_map = dict(zip(SPLIT_NAMES, ratios, strict=True))
     targets = {n: ratio_map[n] * len(records) for n in SPLIT_NAMES}
     total_types = Counter(r["doc_type"] for r in records)
 
@@ -72,10 +72,16 @@ def split_by_template(
             rec_types = Counter(r["doc_type"] for r in recs)
             chosen = min(
                 SPLIT_NAMES,
-                key=lambda n: _delta_sq(len(assigned[n]), len(assigned[n]) + len(recs), targets[n])
-                + sum(
-                    _delta_sq(type_counts[n][dt], type_counts[n][dt] + cnt, total_types[dt] * ratio_map[n])
-                    for dt, cnt in rec_types.items()
+                key=lambda n: (
+                    _delta_sq(len(assigned[n]), len(assigned[n]) + len(recs), targets[n])
+                    + sum(
+                        _delta_sq(
+                            type_counts[n][dt],
+                            type_counts[n][dt] + cnt,
+                            total_types[dt] * ratio_map[n],
+                        )
+                        for dt, cnt in rec_types.items()
+                    )
                 ),
             )
         assigned[chosen].extend(recs)
@@ -115,12 +121,19 @@ def audit_splits(
 
     all_recs = [r for n in SPLIT_NAMES for r in splits[n]]
     all_types = sorted({r["doc_type"] for r in all_recs})
-    global_dist = {dt: sum(r["doc_type"] == dt for r in all_recs) / len(all_recs) for dt in all_types}
+    global_dist = {
+        dt: sum(r["doc_type"] == dt for r in all_recs) / len(all_recs) for dt in all_types
+    }
     split_dist = {
-        n: {dt: (sum(r["doc_type"] == dt for r in splits[n]) / len(splits[n]) if splits[n] else 0.0) for dt in all_types}
+        n: {
+            dt: (sum(r["doc_type"] == dt for r in splits[n]) / len(splits[n]) if splits[n] else 0.0)
+            for dt in all_types
+        }
         for n in SPLIT_NAMES
     }
-    max_drift = max(abs(split_dist[n][dt] - global_dist[dt]) for n in SPLIT_NAMES for dt in all_types)
+    max_drift = max(
+        abs(split_dist[n][dt] - global_dist[dt]) for n in SPLIT_NAMES for dt in all_types
+    )
 
     complexity = {}
     for n in SPLIT_NAMES:
@@ -129,7 +142,9 @@ def audit_splits(
         complexity[n] = {
             "pages": len(recs),
             "templates": len(templates[n]),
-            "noisy_ratio": round(sum(bool(r.get("is_noisy")) for r in recs) / len(recs), 4) if recs else 0.0,
+            "noisy_ratio": round(sum(bool(r.get("is_noisy")) for r in recs) / len(recs), 4)
+            if recs
+            else 0.0,
             "avg_line_items": round(sum(counts) / len(counts), 2) if counts else None,
         }
 
@@ -140,7 +155,9 @@ def audit_splits(
         "hashes_checked": hashes_checked,
         "hash_overlaps": hash_counts,
         "global_doc_type_dist": {k: round(v, 4) for k, v in global_dist.items()},
-        "split_doc_type_dist": {n: {k: round(v, 4) for k, v in d.items()} for n, d in split_dist.items()},
+        "split_doc_type_dist": {
+            n: {k: round(v, 4) for k, v in d.items()} for n, d in split_dist.items()
+        },
         "max_class_drift": round(max_drift, 4),
         "class_balance_pass": max_drift <= max_class_drift,
         "complexity": complexity,
@@ -158,10 +175,17 @@ def main() -> None:
     args = p.parse_args()
 
     splits = split_by_template(load_jsonl(args.manifest), ratios=tuple(args.ratios), seed=args.seed)
-    audit = audit_splits(splits, base_dir=Path.cwd(), max_class_drift=args.max_class_drift, check_hashes=not args.no_hash_check)
+    audit = audit_splits(
+        splits,
+        base_dir=Path.cwd(),
+        max_class_drift=args.max_class_drift,
+        check_hashes=not args.no_hash_check,
+    )
     for n, recs in splits.items():
         save_jsonl(recs, args.out_dir / f"{n}.jsonl")
-    (args.out_dir / "split_audit.json").write_text(json.dumps(audit, ensure_ascii=False, indent=2), encoding="utf-8")
+    (args.out_dir / "split_audit.json").write_text(
+        json.dumps(audit, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
 
     if not audit["zero_template_overlap"]:
         raise SystemExit("ERROR: Template leakage detected across splits!")

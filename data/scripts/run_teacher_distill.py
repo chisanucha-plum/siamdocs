@@ -24,7 +24,14 @@ async def _distill_one(
 ) -> dict[str, Any]:
     img_path = Path(record["image_path"])
     if not img_path.exists():
-        return {**record, "raw_output": "", "accepted": False, "attempts": 0, "rejection_reasons": ["image_not_found"], "warnings": []}
+        return {
+            **record,
+            "raw_output": "",
+            "accepted": False,
+            "attempts": 0,
+            "rejection_reasons": ["image_not_found"],
+            "warnings": [],
+        }
 
     t_cfg, s_cfg, f_cfg, prompts = cfg["teacher"], cfg["sampling"], cfg["filtering"], cfg["prompts"]
     temps = [s_cfg["initial_temperature"], *s_cfg.get("retry_temperatures", [])]
@@ -42,21 +49,43 @@ async def _distill_one(
                 max_tokens=int(t_cfg.get("max_tokens", 2048)),
                 messages=[
                     {"role": "system", "content": prompts["system"]},
-                    {"role": "user", "content": [{"type": "text", "text": prompts["user"]}, {"type": "image_url", "image_url": {"url": data_url}}]},
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": prompts["user"]},
+                            {"type": "image_url", "image_url": {"url": data_url}},
+                        ],
+                    },
                 ],
             )
             last_raw = resp.choices[0].message.content or ""
             _, reasons, warnings = check_distilled_record(
-                last_raw, schema,
+                last_raw,
+                schema,
                 arithmetic_tolerance=float(f_cfg.get("arithmetic_tolerance", 0.05)),
                 min_year=int(f_cfg.get("min_year", 2015)),
                 check_tax_id_checksum=bool(f_cfg.get("check_tax_id_checksum", True)),
                 require_think_block=bool(f_cfg.get("require_think_block", True)),
             )
             if not reasons:
-                return {**record, "raw_output": last_raw, "accepted": True, "attempts": i + 1, "temperature_used": temp, "rejection_reasons": [], "warnings": warnings}
+                return {
+                    **record,
+                    "raw_output": last_raw,
+                    "accepted": True,
+                    "attempts": i + 1,
+                    "temperature_used": temp,
+                    "rejection_reasons": [],
+                    "warnings": warnings,
+                }
 
-    return {**record, "raw_output": last_raw, "accepted": False, "attempts": max_attempts, "rejection_reasons": reasons, "warnings": warnings}
+    return {
+        **record,
+        "raw_output": last_raw,
+        "accepted": False,
+        "attempts": max_attempts,
+        "rejection_reasons": reasons,
+        "warnings": warnings,
+    }
 
 
 async def run_distillation(config_path: Path, split_path: Path, out_path: Path) -> None:
@@ -71,9 +100,12 @@ async def run_distillation(config_path: Path, split_path: Path, out_path: Path) 
         timeout=float(t_cfg.get("timeout_s", 120)),
     )
     sem = asyncio.Semaphore(int(t_cfg.get("concurrency", 4)))
-    results = await asyncio.gather(*[_distill_one(client, sem, r, cfg, schema) for r in load_jsonl(split_path)])
+    results = await asyncio.gather(
+        *[_distill_one(client, sem, r, cfg, schema) for r in load_jsonl(split_path)]
+    )
     save_jsonl(list(results), out_path)
-    print(f"Distillation complete: {sum(r['accepted'] for r in results)}/{len(results)} accepted -> {out_path}")
+    accepted = sum(r["accepted"] for r in results)
+    print(f"Distillation complete: {accepted}/{len(results)} accepted -> {out_path}")
 
 
 def main() -> None:
