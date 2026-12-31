@@ -2,6 +2,8 @@
 
 **English** | [ภาษาไทย](README.th.md)
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/chisanucha-plum/siamdoc/blob/main/notebooks/siamdoc_colab_qlora.ipynb)
+
 Structured Thai Document Extraction (image → strict JSON) via Vision-Language Model (VLM) Knowledge Distillation — distilling **Muse Glimmer 1.5 (30B)** (CoT + strict JSON) into **Qwen3-VL-4B / 8B** using QLoRA and deploying as **GGUF Q4_K_M** on an **NVIDIA RTX 5060 (8 GB VRAM)** via `llama.cpp`.
 
 > Full research blueprint and pitfall checklist: [docs/blueprint.md](docs/blueprint.md)

@@ -2,6 +2,8 @@
 
 [English](README.md) | **ภาษาไทย**
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/chisanucha-plum/siamdoc/blob/main/notebooks/siamdoc_colab_qlora.ipynb)
+
 โปรเจกต์วิจัยอิสระด้าน **Structured Thai Document Extraction** (สกัดข้อมูลเอกสารภาษาไทยจากภาพเป็น Strict JSON) ด้วยเทคนิค **VLM Knowledge Distillation** — ถ่ายทอดความรู้จาก **Muse Glimmer 1.5 (30B)** (CoT + Strict JSON) ไปยัง **Qwen3-VL-4B / 8B** ด้วย QLoRA และแปลงเป็น **GGUF Q4_K_M** เพื่อรันจริงบน **NVIDIA RTX 5060 (8 GB VRAM)** ผ่าน `llama.cpp`
 
 > อ่านพิมพ์เขียวฉบับเต็มและรายการจุดเสี่ยง (Pitfalls) ได้ที่ [docs/blueprint.md](docs/blueprint.md)
