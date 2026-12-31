@@ -14,7 +14,7 @@ sampling:
   top_p: 0.9
 
 filtering:
-  schema_path: "configs/schema.json"
+  schema_path: "configs/schema_doc.json"
   arithmetic_tolerance: 0.05
   min_year: 2015
   check_tax_id_checksum: true

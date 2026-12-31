@@ -3,14 +3,15 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
-from data.scripts.code_grade_input import anonymize_student_id, build_submission_input
-from data.scripts.filter_code_grade import check_code_grade_record, expected_verdict
-from eval.metrics_code_grade import evaluate_code_grade_predictions
+from siamdoc.dataset import route_submission
+from siamdoc.filters import check_code_grade, expected_verdict
+from siamdoc.io import anonymize_student_id
+from siamdoc.metrics import evaluate_code_grade
 
 SCHEMA = json.loads(Path("configs/schema_code_grade.json").read_text(encoding="utf-8"))
 
 
-def _valid_grade(total=8.0, max_total=10.0, verdict="pass", c1=5.0, c2=3.0):
+def _grade(total=8.0, verdict="pass", c1=5.0, c2=3.0):
     return {
         "assignment_id": "hw_01_loops",
         "language": "python",
@@ -25,78 +26,65 @@ def _valid_grade(total=8.0, max_total=10.0, verdict="pass", c1=5.0, c2=3.0):
                 "score": c1,
                 "max_score": 6.0,
                 "evidence": "line 2-5",
-                "feedback_th": "ตรรกะหลักถูกต้อง",
+                "feedback_th": "ถูกต้อง",
             },
             {
                 "name": "edge_cases",
                 "score": c2,
                 "max_score": 4.0,
-                "evidence": "terminal screenshot",
-                "feedback_th": "ขาดกรณีลิสต์ว่าง",
+                "evidence": "terminal",
+                "feedback_th": "ขาดเคสว่าง",
             },
         ],
         "total_score": total,
-        "max_total_score": max_total,
+        "max_total_score": 10.0,
         "verdict": verdict,
-        "overall_feedback_th": "ทำได้ดี ควรเพิ่มการตรวจกรณีข้อมูลว่าง",
+        "overall_feedback_th": "ทำได้ดี ควรเพิ่มเคสลิสต์ว่าง",
     }
 
 
-def test_schema_code_grade_valid():
+def test_schema_filter_and_verdict_gates():
     Draft202012Validator.check_schema(SCHEMA)
-    assert list(Draft202012Validator(SCHEMA).iter_errors(_valid_grade())) == []
+    ok_raw = f"<think>5+3=8.</think><json>{json.dumps(_grade())}</json>"
+    parsed, reasons, _ = check_code_grade(ok_raw, SCHEMA)
+    assert parsed is not None and reasons == []
 
-
-def test_filter_accepts_consistent_grade_and_catches_bad_sum_and_verdict():
-    good_raw = (
-        f"<think>Traced output and summed 5+3=8.</think><json>{json.dumps(_valid_grade())}</json>"
-    )
-    parsed, reasons = check_code_grade_record(good_raw, SCHEMA)
-    assert parsed is not None
-    assert reasons == []
-
-    bad_payload = _valid_grade(total=9.0, verdict="fail", c1=7.0, c2=3.0)
-    bad_raw = f"<json>{json.dumps(bad_payload)}</json>"
-    _, bad_reasons = check_code_grade_record(bad_raw, SCHEMA)
+    bad = _grade(total=9.0, verdict="fail", c1=7.0, c2=3.0)
+    _, bad_reasons, _ = check_code_grade(f"<json>{json.dumps(bad)}</json>", SCHEMA)
     assert "missing_think_block" in bad_reasons
     assert "criterion_score_out_of_bounds:0" in bad_reasons
     assert "total_score_sum_mismatch" in bad_reasons
     assert any(r.startswith("verdict_mismatch:") for r in bad_reasons)
-    assert expected_verdict(8.0, 10.0) == "pass"
-    assert expected_verdict(5.0, 10.0) == "partial"
-    assert expected_verdict(2.0, 10.0) == "fail"
+    assert (expected_verdict(8, 10), expected_verdict(5, 10), expected_verdict(2, 10)) == (
+        "pass",
+        "partial",
+        "fail",
+    )
 
 
-def test_hybrid_input_router_and_anonymizer(tmp_path: Path):
-    code_file = tmp_path / "main.py"
-    code_file.write_text("print('hi')\n", encoding="utf-8")
+def test_hybrid_router_and_anonymizer(tmp_path: Path):
+    code = tmp_path / "main.py"
+    code.write_text("print('hi')\n", encoding="utf-8")
     shot = tmp_path / "terminal.png"
     shot.write_bytes(b"png")
 
-    r_code = build_submission_input({"code_path": str(code_file), "rubric": "10 pts"})
-    assert r_code["input_kind"] == "code_file"
-    assert r_code["image_paths"] == []
-    assert "print('hi')" in r_code["text"]
-
-    r_shot = build_submission_input({"screenshot_path": str(shot)})
-    assert r_shot["input_kind"] == "screenshot"
-    assert r_shot["image_paths"] == [shot]
-
-    r_hybrid = build_submission_input({"code_path": str(code_file), "screenshot_path": str(shot)})
-    assert r_hybrid["input_kind"] == "code_plus_screenshot"
-    assert r_hybrid["image_paths"] == [shot]
-    assert "print('hi')" in r_hybrid["text"]
+    assert route_submission({"code_path": str(code)})["input_kind"] == "code_file"
+    assert route_submission({"screenshot_path": str(shot)})["input_kind"] == "screenshot"
+    hybrid = route_submission({"code_path": str(code), "screenshot_path": str(shot)})
+    assert hybrid["input_kind"] == "code_plus_screenshot"
+    assert hybrid["image_paths"] == [shot] and "print('hi')" in hybrid["text"]
 
     hashed = anonymize_student_id("66010001")
     assert hashed.startswith("stu_") and "66010001" not in hashed
 
 
-def test_evaluate_code_grade_metrics():
-    g1 = _valid_grade(total=8.0, verdict="pass", c1=5.0, c2=3.0)
-    g2 = _valid_grade(total=3.0, verdict="fail", c1=2.0, c2=1.0)
-    p2 = _valid_grade(total=4.0, verdict="partial", c1=2.0, c2=2.0)
-
-    records = [
+def test_code_grade_metrics():
+    g1, g2, p2 = (
+        _grade(8.0, "pass", 5.0, 3.0),
+        _grade(3.0, "fail", 2.0, 1.0),
+        _grade(4.0, "partial", 2.0, 2.0),
+    )
+    recs = [
         {
             "submission_id": "s1",
             "ground_truth": g1,
@@ -108,10 +96,9 @@ def test_evaluate_code_grade_metrics():
             "raw_output": f"<think>ok</think><json>{json.dumps(p2)}</json>",
         },
     ]
-    summary, errors = evaluate_code_grade_predictions(records, SCHEMA, mode="cot_json")
-    assert errors == []
+    summary, errs = evaluate_code_grade(recs, SCHEMA, mode="cot_json")
+    assert errs == []
     assert summary["strict_json_validity_pct"] == 100.0
     assert summary["rubric_consistency_pct"] == 100.0
-    assert summary["score_mae"] == 0.5
+    assert summary["score_mae"] == 0.5 and summary["verdict_accuracy_pct"] == 50.0
     assert summary["qwk"] is not None
-    assert summary["verdict_accuracy_pct"] == 50.0

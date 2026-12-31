@@ -1,7 +1,6 @@
-"""Benchmark llama-server (OpenAI-compatible) for TTFT, latency, and peak VRAM.
+"""Streaming llama-server benchmark measuring TTFT, latency, and peak VRAM (NVML).
 
-Refs:
-  - llama.cpp server: https://github.com/ggml-org/llama.cpp
+Ref: https://github.com/ggml-org/llama.cpp
 """
 
 from __future__ import annotations
@@ -12,7 +11,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from common import SYSTEM_COT, SYSTEM_DIRECT, USER_PROMPT, encode_image_data_url
+from siamdoc.dataset import route_submission
+from siamdoc.io import encode_image_data_url, get_prompts
 
 try:
     import pynvml
@@ -21,8 +21,6 @@ except ImportError:
 
 
 class VRAMMonitor:
-    """Context manager polling peak GPU memory (GB) via NVML."""
-
     def __init__(self, device_index: int = 0, poll_interval_ms: int = 50) -> None:
         self.device_index = device_index
         self.interval_s = poll_interval_ms / 1000.0
@@ -34,9 +32,8 @@ class VRAMMonitor:
 
     def _poll(self) -> None:
         while not self._stop.is_set():
-            self.peak_bytes = max(
-                self.peak_bytes, pynvml.nvmlDeviceGetMemoryInfo(self._handle).used
-            )
+            used = pynvml.nvmlDeviceGetMemoryInfo(self._handle).used
+            self.peak_bytes = max(self.peak_bytes, used)
             time.sleep(self.interval_s)
 
     def __enter__(self) -> VRAMMonitor:
@@ -59,12 +56,15 @@ class VRAMMonitor:
 def run_llamacpp_inference(
     records: list[dict[str, Any]],
     cfg: dict[str, Any],
+    *,
+    task: str = "thai_doc",
     schema: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     from openai import OpenAI
 
     server, dec = cfg["server"], cfg["decoding"]
-    system_prompt = SYSTEM_COT if dec.get("mode", "direct_json") == "cot_json" else SYSTEM_DIRECT
+    mode = dec.get("mode", "direct_json")
+    sys_prompt, default_user = get_prompts(task, mode)
     client = OpenAI(base_url=server["base_url"], api_key="EMPTY")
     extra: dict[str, Any] = {}
     if dec.get("use_json_grammar") and schema is not None:
@@ -76,7 +76,21 @@ def run_llamacpp_inference(
     outputs, ttfts, totals = [], [], []
     with VRAMMonitor(poll_interval_ms=int(cfg["hardware"].get("poll_interval_ms", 50))) as mon:
         for rec in records:
-            img_url = encode_image_data_url(Path(rec["image_path"]))
+            if task == "code_grade":
+                routed = route_submission(rec)
+                content = [{"type": "text", "text": routed["text"]}] + [
+                    {"type": "image_url", "image_url": {"url": encode_image_data_url(p)}}
+                    for p in routed["image_paths"]
+                ]
+            else:
+                content = [
+                    {"type": "text", "text": default_user},
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": encode_image_data_url(Path(rec["image_path"]))},
+                    },
+                ]
+
             t0, ttft_ms, chunks = time.perf_counter(), None, []
             stream = client.chat.completions.create(
                 model=server.get("model_alias", "siamdoc"),
@@ -84,14 +98,8 @@ def run_llamacpp_inference(
                 max_tokens=int(dec.get("max_tokens", 1536)),
                 stream=True,
                 messages=[
-                    {"role": "system", "content": system_prompt},
-                    {
-                        "role": "user",
-                        "content": [
-                            {"type": "text", "text": USER_PROMPT},
-                            {"type": "image_url", "image_url": {"url": img_url}},
-                        ],
-                    },
+                    {"role": "system", "content": sys_prompt},
+                    {"role": "user", "content": content},
                 ],
                 **extra,
             )
@@ -108,7 +116,7 @@ def run_llamacpp_inference(
             totals.append(total_ms)
             outputs.append(
                 {
-                    "doc_id": rec.get("doc_id"),
+                    "doc_id": rec.get("doc_id") or rec.get("submission_id"),
                     "ground_truth": rec["ground_truth"],
                     "raw_output": "".join(chunks),
                     "ttft_ms": round(ttft_ms, 2) if ttft_ms is not None else None,

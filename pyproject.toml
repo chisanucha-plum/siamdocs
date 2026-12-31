@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "siamdoc"
 version = "0.1.0"
-description = "Structured Thai Document Extraction via VLM Knowledge Distillation (Qwen3-VL QLoRA -> GGUF Q4_K_M on 8 GB VRAM)"
+description = "Dual-task Thai document extraction and coding-assignment grading via VLM distillation"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.10"
@@ -18,10 +18,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-distill = [
-    "openai>=1.40",
-    "imagehash>=4.3",
-]
+distill = ["openai>=1.40", "imagehash>=4.3", "pypdf>=4.0"]
 train = [
     "torch>=2.4",
     "transformers>=4.49",
@@ -31,24 +28,15 @@ train = [
     "datasets>=3.0",
     "qwen-vl-utils>=0.0.8",
 ]
-eval = [
-    "openai>=1.40",
-    "pythainlp>=5.0",
-    "nvidia-ml-py>=12.535",
-]
-hub = [
-    "huggingface-hub>=0.26",
-]
-dev = [
-    "pytest>=8.0",
-    "ruff>=0.6",
-]
+eval = ["openai>=1.40", "pythainlp>=5.0", "nvidia-ml-py>=12.535"]
+hub = ["huggingface-hub>=0.26"]
+dev = ["pytest>=8.0", "ruff>=0.6"]
 
-[tool.setuptools]
-packages = []
+[tool.setuptools.packages.find]
+where = ["src"]
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
+pythonpath = ["src", "."]
 testpaths = ["tests"]
 addopts = "-q"
 

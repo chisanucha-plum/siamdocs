@@ -27,4 +27,4 @@ decoding:
   max_tokens: 1536
   use_json_grammar: false # Report unconstrained validity AND constrained (production) separately
   mode: "direct_json"     # "direct_json" or "cot_json"
-  schema_path: "configs/schema.json"
+  schema_path: "configs/schema_doc.json"

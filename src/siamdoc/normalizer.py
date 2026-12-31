@@ -118,9 +118,7 @@ def normalize_company_name(value: Any) -> str | None:
 
 def normalize_tax_id(value: Any) -> str | None:
     text = normalize_thai_text(value)
-    if text is None:
-        return None
-    return NON_DIGIT_RE.sub("", text) or None
+    return (NON_DIGIT_RE.sub("", text) or None) if text is not None else None
 
 
 def _to_ce_year(year: int) -> int:
@@ -156,15 +154,12 @@ def normalize_number(value: Any, decimals: int = 2) -> Decimal | None:
     if value is None or isinstance(value, bool):
         return None
     try:
-        num = (
-            value
-            if isinstance(value, Decimal)
-            else Decimal(
-                str(value)
-                if isinstance(value, (int, float))
-                else CURRENCY_RE.sub("", ZW_RE.sub("", str(value)).translate(THAI_DIGITS))
-            )
+        raw = (
+            str(value)
+            if isinstance(value, (int, float))
+            else CURRENCY_RE.sub("", ZW_RE.sub("", str(value)).translate(THAI_DIGITS))
         )
+        num = value if isinstance(value, Decimal) else Decimal(raw)
     except InvalidOperation:
         return None
     quant = Decimal("1") if decimals == 0 else Decimal("1").scaleb(-decimals)

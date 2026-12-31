@@ -1,4 +1,4 @@
-"""Template-based group-stratified Train/Val/Test split generator with leakage audit."""
+"""Group-stratified split by template_id (thai_doc) or assignment_id (code_grade)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from typing import Any
 
 from PIL import Image
 
-from common import load_jsonl, save_jsonl
+from siamdoc.io import load_jsonl, save_jsonl
 
 try:
     import imagehash as _imagehash
@@ -22,7 +22,6 @@ SPLIT_NAMES = ("train", "val", "test")
 
 
 def compute_dhash(image_path: Path) -> str | None:
-    """Compute perceptual hash (imagehash pHash if installed, else 8x8 PIL dHash)."""
     if not image_path.exists():
         return None
     with Image.open(image_path) as img:
@@ -36,30 +35,32 @@ def compute_dhash(image_path: Path) -> str | None:
         return f"{bits:016x}"
 
 
-def split_by_template(
+def split_by_group(
     records: list[dict[str, Any]],
+    *,
+    group_key: str = "template_id",
+    stratify_key: str = "doc_type",
     ratios: tuple[float, float, float] = (0.70, 0.15, 0.15),
     seed: int = 42,
 ) -> dict[str, list[dict[str, Any]]]:
-    """Assign each template_id to exactly one split via marginal squared-error minimization."""
     if not records:
         raise ValueError("Manifest is empty.")
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for rec in records:
-        groups[str(rec["template_id"])].append(rec)
+        groups[str(rec[group_key])].append(rec)
     if len(groups) < 3:
-        raise ValueError("Need at least 3 distinct template_id values.")
+        raise ValueError(f"Need at least 3 distinct {group_key} values.")
 
     ratio_map = dict(zip(SPLIT_NAMES, ratios, strict=True))
     targets = {n: ratio_map[n] * len(records) for n in SPLIT_NAMES}
-    total_types = Counter(r["doc_type"] for r in records)
+    total_strata = Counter(rec.get(stratify_key, "default") for rec in records)
 
     items = list(groups.items())
     random.Random(seed).shuffle(items)
     items.sort(key=lambda kv: len(kv[1]), reverse=True)
 
     assigned: dict[str, list[dict[str, Any]]] = {n: [] for n in SPLIT_NAMES}
-    type_counts: dict[str, Counter[str]] = {n: Counter() for n in SPLIT_NAMES}
+    strata_counts: dict[str, Counter[str]] = {n: Counter() for n in SPLIT_NAMES}
 
     def _delta_sq(old: float, new: float, target: float) -> float:
         d = max(target, 1.0)
@@ -69,23 +70,23 @@ def split_by_template(
         if idx < 3:
             chosen = SPLIT_NAMES[idx]
         else:
-            rec_types = Counter(r["doc_type"] for r in recs)
+            rec_strata = Counter(r.get(stratify_key, "default") for r in recs)
             chosen = min(
                 SPLIT_NAMES,
                 key=lambda n: (
                     _delta_sq(len(assigned[n]), len(assigned[n]) + len(recs), targets[n])
                     + sum(
                         _delta_sq(
-                            type_counts[n][dt],
-                            type_counts[n][dt] + cnt,
-                            total_types[dt] * ratio_map[n],
+                            strata_counts[n][s],
+                            strata_counts[n][s] + c,
+                            total_strata[s] * ratio_map[n],
                         )
-                        for dt, cnt in rec_types.items()
+                        for s, c in rec_strata.items()
                     )
                 ),
             )
         assigned[chosen].extend(recs)
-        type_counts[chosen].update(r["doc_type"] for r in recs)
+        strata_counts[chosen].update(r.get(stratify_key, "default") for r in recs)
     return assigned
 
 
@@ -99,12 +100,15 @@ def _pair_overlaps(sets: dict[str, set[str]]) -> dict[str, list[str]]:
 
 def audit_splits(
     splits: dict[str, list[dict[str, Any]]],
+    *,
+    group_key: str = "template_id",
+    stratify_key: str = "doc_type",
     base_dir: Path | None = None,
     max_class_drift: float = 0.05,
     check_hashes: bool = True,
 ) -> dict[str, Any]:
-    templates = {n: {str(r["template_id"]) for r in splits[n]} for n in SPLIT_NAMES}
-    tpl_overlaps = _pair_overlaps(templates)
+    groups = {n: {str(r[group_key]) for r in splits[n]} for n in SPLIT_NAMES}
+    group_overlaps = _pair_overlaps(groups)
 
     hash_counts = {"train_val": 0, "train_test": 0, "val_test": 0}
     hashes_checked = 0
@@ -112,6 +116,8 @@ def audit_splits(
         split_hashes: dict[str, set[str]] = {n: set() for n in SPLIT_NAMES}
         for n in SPLIT_NAMES:
             for r in splits[n]:
+                if not r.get("image_path"):
+                    continue
                 p = Path(r["image_path"])
                 h = compute_dhash(p if p.is_absolute() or base_dir is None else base_dir / p)
                 if h is not None:
@@ -120,78 +126,73 @@ def audit_splits(
         hash_counts = {k: len(v) for k, v in _pair_overlaps(split_hashes).items()}
 
     all_recs = [r for n in SPLIT_NAMES for r in splits[n]]
-    all_types = sorted({r["doc_type"] for r in all_recs})
+    labels = sorted({r.get(stratify_key, "default") for r in all_recs})
     global_dist = {
-        dt: sum(r["doc_type"] == dt for r in all_recs) / len(all_recs) for dt in all_types
+        s: sum(r.get(stratify_key, "default") == s for r in all_recs) / len(all_recs)
+        for s in labels
     }
     split_dist = {
         n: {
-            dt: (sum(r["doc_type"] == dt for r in splits[n]) / len(splits[n]) if splits[n] else 0.0)
-            for dt in all_types
+            s: (
+                sum(r.get(stratify_key, "default") == s for r in splits[n]) / len(splits[n])
+                if splits[n]
+                else 0.0
+            )
+            for s in labels
         }
         for n in SPLIT_NAMES
     }
-    max_drift = max(
-        abs(split_dist[n][dt] - global_dist[dt]) for n in SPLIT_NAMES for dt in all_types
-    )
-
-    complexity = {}
-    for n in SPLIT_NAMES:
-        recs = splits[n]
-        counts = [r["line_item_count"] for r in recs if r.get("line_item_count") is not None]
-        complexity[n] = {
-            "pages": len(recs),
-            "templates": len(templates[n]),
-            "noisy_ratio": round(sum(bool(r.get("is_noisy")) for r in recs) / len(recs), 4)
-            if recs
-            else 0.0,
-            "avg_line_items": round(sum(counts) / len(counts), 2) if counts else None,
-        }
+    max_drift = max(abs(split_dist[n][s] - global_dist[s]) for n in SPLIT_NAMES for s in labels)
 
     return {
-        "zero_template_overlap": all(not v for v in tpl_overlaps.values()),
-        "template_overlaps": tpl_overlaps,
+        "group_key": group_key,
+        "zero_group_overlap": all(not v for v in group_overlaps.values()),
+        "group_overlaps": group_overlaps,
         "zero_hash_overlap": all(v == 0 for v in hash_counts.values()),
         "hashes_checked": hashes_checked,
         "hash_overlaps": hash_counts,
-        "global_doc_type_dist": {k: round(v, 4) for k, v in global_dist.items()},
-        "split_doc_type_dist": {
-            n: {k: round(v, 4) for k, v in d.items()} for n, d in split_dist.items()
-        },
         "max_class_drift": round(max_drift, 4),
         "class_balance_pass": max_drift <= max_class_drift,
-        "complexity": complexity,
+        "sizes": {n: {"rows": len(splits[n]), "groups": len(groups[n])} for n in SPLIT_NAMES},
     }
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="Create template-based train/val/test splits.")
+    p = argparse.ArgumentParser(description="Create leakage-free group-stratified splits.")
     p.add_argument("--manifest", type=Path, required=True)
     p.add_argument("--out-dir", type=Path, default=Path("data/splits"))
+    p.add_argument("--group-key", default="template_id")
+    p.add_argument("--stratify-key", default="doc_type")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--ratios", type=float, nargs=3, default=(0.70, 0.15, 0.15))
     p.add_argument("--max-class-drift", type=float, default=0.05)
     p.add_argument("--no-hash-check", action="store_true")
-    args = p.parse_args()
+    a = p.parse_args()
 
-    splits = split_by_template(load_jsonl(args.manifest), ratios=tuple(args.ratios), seed=args.seed)
+    splits = split_by_group(
+        load_jsonl(a.manifest),
+        group_key=a.group_key,
+        stratify_key=a.stratify_key,
+        ratios=tuple(a.ratios),
+        seed=a.seed,
+    )
     audit = audit_splits(
         splits,
+        group_key=a.group_key,
+        stratify_key=a.stratify_key,
         base_dir=Path.cwd(),
-        max_class_drift=args.max_class_drift,
-        check_hashes=not args.no_hash_check,
+        max_class_drift=a.max_class_drift,
+        check_hashes=not a.no_hash_check,
     )
     for n, recs in splits.items():
-        save_jsonl(recs, args.out_dir / f"{n}.jsonl")
-    (args.out_dir / "split_audit.json").write_text(
+        save_jsonl(recs, a.out_dir / f"{n}.jsonl")
+    (a.out_dir / "split_audit.json").write_text(
         json.dumps(audit, ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
-    if not audit["zero_template_overlap"]:
-        raise SystemExit("ERROR: Template leakage detected across splits!")
-    if not audit["zero_hash_overlap"]:
-        raise SystemExit("ERROR: Duplicate image hash detected across splits!")
-    print(f"Splits written to {args.out_dir} | max_class_drift={audit['max_class_drift']:.4f}")
+    if not audit["zero_group_overlap"] or not audit["zero_hash_overlap"]:
+        raise SystemExit(f"ERROR: Leakage detected! {audit}")
+    print(f"Splits -> {a.out_dir} | max_class_drift={audit['max_class_drift']:.4f}")
 
 
 if __name__ == "__main__":
