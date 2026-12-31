@@ -26,107 +26,122 @@ class VRAMMonitor:
         self.interval_s = poll_interval_ms / 1000.0
         self.peak_bytes = 0
         self.peak_gb: float | None = None
-        self._stop = threading.Event()
+        self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
-        self._handle: Any = None
+        self._gpu_handle: Any = None
 
-    def _poll(self) -> None:
-        while not self._stop.is_set():
-            used = pynvml.nvmlDeviceGetMemoryInfo(self._handle).used
-            self.peak_bytes = max(self.peak_bytes, used)
+    def _poll_memory(self) -> None:
+        while not self._stop_event.is_set():
+            memory_info = pynvml.nvmlDeviceGetMemoryInfo(self._gpu_handle)
+            self.peak_bytes = max(self.peak_bytes, memory_info.used)
             time.sleep(self.interval_s)
 
     def __enter__(self) -> VRAMMonitor:
         if pynvml is not None:
             pynvml.nvmlInit()
-            self._handle = pynvml.nvmlDeviceGetHandleByIndex(self.device_index)
-            self._thread = threading.Thread(target=self._poll, daemon=True)
+            self._gpu_handle = pynvml.nvmlDeviceGetHandleByIndex(self.device_index)
+            self._thread = threading.Thread(target=self._poll_memory, daemon=True)
             self._thread.start()
         return self
 
     def __exit__(self, *_: object) -> None:
         if self._thread is None:
             return
-        self._stop.set()
+        self._stop_event.set()
         self._thread.join(timeout=2.0)
         pynvml.nvmlShutdown()
         self.peak_gb = round(self.peak_bytes / (1024**3), 3)
 
 
+def _build_user_content(
+    record: dict[str, Any], task: str, default_user_prompt: str
+) -> list[dict[str, Any]]:
+    if task == "code_grade":
+        routed = route_submission(record)
+        content: list[dict[str, Any]] = [{"type": "text", "text": routed["text"]}]
+        for image_path in routed["image_paths"]:
+            content.append(
+                {"type": "image_url", "image_url": {"url": encode_image_data_url(image_path)}}
+            )
+        return content
+
+    image_url = encode_image_data_url(Path(record["image_path"]))
+    return [
+        {"type": "text", "text": default_user_prompt},
+        {"type": "image_url", "image_url": {"url": image_url}},
+    ]
+
+
 def run_llamacpp_inference(
     records: list[dict[str, Any]],
-    cfg: dict[str, Any],
+    config: dict[str, Any],
     *,
     task: str = "thai_doc",
     schema: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     from openai import OpenAI
 
-    server, dec = cfg["server"], cfg["decoding"]
-    mode = dec.get("mode", "direct_json")
-    sys_prompt, default_user = get_prompts(task, mode)
-    client = OpenAI(base_url=server["base_url"], api_key="EMPTY")
-    extra: dict[str, Any] = {}
-    if dec.get("use_json_grammar") and schema is not None:
-        extra["response_format"] = {
+    server_cfg = config["server"]
+    decoding_cfg = config["decoding"]
+    mode = decoding_cfg.get("mode", "direct_json")
+    system_prompt, default_user_prompt = get_prompts(task, mode)
+
+    client = OpenAI(base_url=server_cfg["base_url"], api_key="EMPTY")
+    request_kwargs: dict[str, Any] = {}
+    if decoding_cfg.get("use_json_grammar") and schema is not None:
+        request_kwargs["response_format"] = {
             "type": "json_schema",
             "json_schema": {"name": "siamdoc", "schema": schema},
         }
 
-    outputs, ttfts, totals = [], [], []
-    with VRAMMonitor(poll_interval_ms=int(cfg["hardware"].get("poll_interval_ms", 50))) as mon:
-        for rec in records:
-            if task == "code_grade":
-                routed = route_submission(rec)
-                content = [{"type": "text", "text": routed["text"]}] + [
-                    {"type": "image_url", "image_url": {"url": encode_image_data_url(p)}}
-                    for p in routed["image_paths"]
-                ]
-            else:
-                content = [
-                    {"type": "text", "text": default_user},
-                    {
-                        "type": "image_url",
-                        "image_url": {"url": encode_image_data_url(Path(rec["image_path"]))},
-                    },
-                ]
+    outputs: list[dict[str, Any]] = []
+    ttft_list_ms: list[float] = []
+    total_list_ms: list[float] = []
+    poll_interval_ms = int(config["hardware"].get("poll_interval_ms", 50))
 
-            t0, ttft_ms, chunks = time.perf_counter(), None, []
+    with VRAMMonitor(poll_interval_ms=poll_interval_ms) as vram_monitor:
+        for record in records:
+            user_content = _build_user_content(record, task, default_user_prompt)
+            start_time = time.perf_counter()
+            ttft_ms: float | None = None
+            chunks: list[str] = []
+
             stream = client.chat.completions.create(
-                model=server.get("model_alias", "siamdoc"),
-                temperature=float(dec.get("temperature", 0.0)),
-                max_tokens=int(dec.get("max_tokens", 1536)),
+                model=server_cfg.get("model_alias", "siamdoc"),
+                temperature=float(decoding_cfg.get("temperature", 0.0)),
+                max_tokens=int(decoding_cfg.get("max_tokens", 1536)),
                 stream=True,
                 messages=[
-                    {"role": "system", "content": sys_prompt},
-                    {"role": "user", "content": content},
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_content},
                 ],
-                **extra,
+                **request_kwargs,
             )
             for event in stream:
                 delta = event.choices[0].delta.content if event.choices else None
                 if delta:
                     if ttft_ms is None:
-                        ttft_ms = (time.perf_counter() - t0) * 1000.0
+                        ttft_ms = (time.perf_counter() - start_time) * 1000.0
                     chunks.append(delta)
 
-            total_ms = (time.perf_counter() - t0) * 1000.0
+            total_ms = (time.perf_counter() - start_time) * 1000.0
             if ttft_ms is not None:
-                ttfts.append(ttft_ms)
-            totals.append(total_ms)
+                ttft_list_ms.append(ttft_ms)
+            total_list_ms.append(total_ms)
             outputs.append(
                 {
-                    "doc_id": rec.get("doc_id") or rec.get("submission_id"),
-                    "ground_truth": rec["ground_truth"],
+                    "doc_id": record.get("doc_id") or record.get("submission_id"),
+                    "ground_truth": record["ground_truth"],
                     "raw_output": "".join(chunks),
                     "ttft_ms": round(ttft_ms, 2) if ttft_ms is not None else None,
                     "total_ms": round(total_ms, 2),
                 }
             )
 
-    return outputs, {
-        "median_ttft_ms": round(statistics.median(ttfts), 2) if ttfts else None,
-        "median_total_ms": round(statistics.median(totals), 2) if totals else None,
-        "peak_vram_gb": mon.peak_gb,
-        "use_json_grammar": bool(dec.get("use_json_grammar", False)),
+    perf_summary = {
+        "median_ttft_ms": round(statistics.median(ttft_list_ms), 2) if ttft_list_ms else None,
+        "median_total_ms": round(statistics.median(total_list_ms), 2) if total_list_ms else None,
+        "peak_vram_gb": vram_monitor.peak_gb,
+        "use_json_grammar": bool(decoding_cfg.get("use_json_grammar", False)),
     }
+    return outputs, perf_summary

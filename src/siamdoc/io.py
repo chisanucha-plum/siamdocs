@@ -1,4 +1,4 @@
-"""Shared I/O helpers, PDPA anonymization, tags, and task prompts."""
+"""Shared I/O helpers, PDPA anonymization, regex tags, and task prompts."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-THINK_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL)
+THINK_TAG_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL)
 JSON_TAG_RE = re.compile(r"<json>(.*?)</json>", re.DOTALL)
 FATAL_PARSE_PREFIXES = (
     "schema_error",
@@ -55,28 +55,29 @@ PROMPTS: dict[tuple[str, str], tuple[str, str]] = {
 
 
 def get_prompts(task: str = "thai_doc", mode: str = "direct_json") -> tuple[str, str]:
+    """Return (system_prompt, user_prompt) for the given task and output mode."""
     return PROMPTS[(task, mode)]
 
 
-def load_jsonl(path: Path) -> list[dict[str, Any]]:
-    with path.open("r", encoding="utf-8") as f:
-        return [json.loads(line) for line in f if line.strip()]
+def load_jsonl(file_path: Path) -> list[dict[str, Any]]:
+    with file_path.open("r", encoding="utf-8") as handle:
+        return [json.loads(line) for line in handle if line.strip()]
 
 
-def save_jsonl(records: list[dict[str, Any]], path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as f:
-        for rec in records:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+def save_jsonl(records: list[dict[str, Any]], file_path: Path) -> None:
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    with file_path.open("w", encoding="utf-8") as handle:
+        for record in records:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
 def encode_image_data_url(image_path: Path) -> str:
     mime_type, _ = mimetypes.guess_type(str(image_path))
-    b64 = base64.b64encode(image_path.read_bytes()).decode("ascii")
-    return f"data:{mime_type or 'image/png'};base64,{b64}"
+    encoded = base64.b64encode(image_path.read_bytes()).decode("ascii")
+    return f"data:{mime_type or 'image/png'};base64,{encoded}"
 
 
-def anonymize_student_id(raw_id: str, salt: str = "siamdoc") -> str:
-    """Deterministic short SHA-256 hash so student IDs are never stored raw (PDPA)."""
-    digest = hashlib.sha256(f"{salt}:{raw_id.strip()}".encode()).hexdigest()
+def anonymize_student_id(raw_student_id: str, salt: str = "siamdoc") -> str:
+    """Hash raw student ID deterministically so personal IDs are never stored (PDPA)."""
+    digest = hashlib.sha256(f"{salt}:{raw_student_id.strip()}".encode()).hexdigest()
     return f"stu_{digest[:12]}"

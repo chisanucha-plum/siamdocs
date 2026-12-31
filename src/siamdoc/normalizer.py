@@ -1,4 +1,4 @@
-"""Deterministic Thai/date/number normalizer run before F1 scoring.
+"""Deterministic Thai text, date, company name, and number normalization.
 
 Refs:
   - PyThaiNLP normalize(): https://pythainlp.org/
@@ -14,18 +14,18 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 try:
-    from pythainlp.util import normalize as _pythainlp_normalize
+    from pythainlp.util import normalize as pythainlp_normalize
 except ImportError:
-    _pythainlp_normalize = None
+    pythainlp_normalize = None
 
-THAI_DIGITS = str.maketrans("๐๑๒๓๔๕๖๗๘๙", "0123456789")
-ZW_RE = re.compile(r"[\u200b\u200c\u200d\ufeff\u00ad]")
-WS_RE = re.compile(r"\s+")
+THAI_DIGIT_TABLE = str.maketrans("๐๑๒๓๔๕๖๗๘๙", "0123456789")
+ZERO_WIDTH_CHARS_RE = re.compile(r"[\u200b\u200c\u200d\ufeff\u00ad]")
+WHITESPACE_RE = re.compile(r"\s+")
 NON_DIGIT_RE = re.compile(r"\D+")
-CURRENCY_RE = re.compile(r"(?:฿|บาท|THB|USD|EUR|,|\s)+", re.IGNORECASE)
-MISSING = {"", "-", "--", "n/a", "na", "none", "null", "ไม่มี", "ไม่ระบุ"}
+CURRENCY_NOISE_RE = re.compile(r"(?:฿|บาท|THB|USD|EUR|,|\s)+", re.IGNORECASE)
+MISSING_VALUES = {"", "-", "--", "n/a", "na", "none", "null", "ไม่มี", "ไม่ระบุ"}
 
-THAI_MONTHS = {
+THAI_MONTHS: dict[str, int] = {
     "ม.ค.": 1,
     "มค": 1,
     "มกราคม": 1,
@@ -63,28 +63,33 @@ THAI_MONTHS = {
     "ธค": 12,
     "ธันวาคม": 12,
 }
-_CORP_SUBS = (
+
+COMPANY_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"บ\.?ม\.?จ\.?\s*"), "บริษัท "),
     (re.compile(r"บ\.?จ\.?ก\.?\s*"), "บริษัท "),
     (re.compile(r"ห\.?จ\.?ก\.?\s*"), "ห้างหุ้นส่วนจำกัด "),
     (re.compile(r"จ\.?ก\.?ด\.?\s*"), "จำกัด "),
     (re.compile(r"\(\s*สำนักงานใหญ่\s*\)"), "(สำนักงานใหญ่)"),
 )
-_ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})$")
-_NUM_DATE_RE = re.compile(r"^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})$")
-_TH_DATE_RE = re.compile(r"^(\d{1,2})\s+([^\d\s]+)\s+(\d{2,4})$")
+
+ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})$")
+NUMERIC_DATE_RE = re.compile(r"^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})$")
+THAI_DATE_RE = re.compile(r"^(\d{1,2})\s+([^\d\s]+)\s+(\d{2,4})$")
 
 
 def normalize_missing(value: Any) -> Any:
     if value is None:
         return None
     if isinstance(value, str):
-        s = ZW_RE.sub("", value).strip()
-        return None if s.lower() in MISSING else s
+        cleaned = ZERO_WIDTH_CHARS_RE.sub("", value).strip()
+        if cleaned.lower() in MISSING_VALUES:
+            return None
+        return cleaned
     return value
 
 
-def _thai_cleanup_fallback(text: str) -> str:
+def _cleanup_thai_fallback(text: str) -> str:
+    # Combine nikhahit + sara aa into sara am and fix swapped/duplicate tone marks.
     text = text.replace("\u0e4d\u0e32", "\u0e33")
     text = re.sub(r"([\u0e48-\u0e4b])\1+", r"\1", text)
     return re.sub(r"([\u0e48-\u0e4b])([\u0e31\u0e34-\u0e3a\u0e47])", r"\2\1", text)
@@ -94,42 +99,61 @@ def normalize_thai_text(value: Any) -> str | None:
     value = normalize_missing(value)
     if value is None:
         return None
-    text = unicodedata.normalize("NFC", ZW_RE.sub("", str(value)))
-    text = _pythainlp_normalize(text) if _pythainlp_normalize else _thai_cleanup_fallback(text)
-    text = WS_RE.sub(" ", text.translate(THAI_DIGITS)).strip()
-    return None if text.lower() in MISSING else text
+
+    text = ZERO_WIDTH_CHARS_RE.sub("", str(value))
+    text = unicodedata.normalize("NFC", text)
+    if pythainlp_normalize is not None:
+        text = pythainlp_normalize(text)
+    else:
+        text = _cleanup_thai_fallback(text)
+
+    text = text.translate(THAI_DIGIT_TABLE)
+    text = WHITESPACE_RE.sub(" ", text).strip()
+    if text.lower() in MISSING_VALUES:
+        return None
+    return text
 
 
 def normalize_company_name(value: Any) -> str | None:
     text = normalize_thai_text(value)
     if text is None:
         return None
-    is_pub = bool(re.search(r"บ\.?ม\.?จ\.?", text))
-    is_priv = bool(re.search(r"บ\.?จ\.?ก\.?", text))
-    for pat, repl in _CORP_SUBS:
-        text = pat.sub(repl, text)
-    text = WS_RE.sub(" ", text).strip()
-    if is_pub and "จำกัด (มหาชน)" not in text:
+
+    is_public_company = bool(re.search(r"บ\.?ม\.?จ\.?", text))
+    is_private_company = bool(re.search(r"บ\.?จ\.?ก\.?", text))
+    for pattern, replacement in COMPANY_PATTERNS:
+        text = pattern.sub(replacement, text)
+    text = WHITESPACE_RE.sub(" ", text).strip()
+
+    if is_public_company and "จำกัด (มหาชน)" not in text:
         return f"{text} จำกัด (มหาชน)"
-    if is_priv and "จำกัด" not in text:
+    if is_private_company and "จำกัด" not in text:
         return f"{text} จำกัด"
     return text
 
 
 def normalize_tax_id(value: Any) -> str | None:
     text = normalize_thai_text(value)
-    return (NON_DIGIT_RE.sub("", text) or None) if text is not None else None
+    if text is None:
+        return None
+    digits = NON_DIGIT_RE.sub("", text)
+    return digits or None
 
 
-def _to_ce_year(year: int) -> int:
+def _convert_year_to_ce(year: int) -> int:
+    # Thai documents commonly use Buddhist Era (พ.ศ.) or 2-digit BE years >= 50.
     if year >= 2400:
         return year - 543
-    return (2500 + year - 543) if 50 <= year < 100 else (2000 + year if year < 50 else year)
+    if 50 <= year < 100:
+        return 2500 + year - 543
+    if year < 50:
+        return 2000 + year
+    return year
 
 
-def _safe_iso_date(year: int, month: int, day: int, fallback: str) -> str:
+def _build_iso_date(year: int, month: int, day: int, fallback: str) -> str:
     try:
-        return dt.date(_to_ce_year(year), month, day).isoformat()
+        return dt.date(_convert_year_to_ce(year), month, day).isoformat()
     except ValueError:
         return fallback
 
@@ -138,14 +162,25 @@ def normalize_date(value: Any) -> str | None:
     text = normalize_thai_text(value)
     if text is None:
         return None
-    if m := _ISO_DATE_RE.match(text):
-        return _safe_iso_date(int(m[1]), int(m[2]), int(m[3]), text)
-    if m := _NUM_DATE_RE.match(text):
-        return _safe_iso_date(int(m[3]), int(m[2]), int(m[1]), text)
-    if m := _TH_DATE_RE.match(text):
-        month = THAI_MONTHS.get(m[2]) or THAI_MONTHS.get(m[2].rstrip("."))
-        if month:
-            return _safe_iso_date(int(m[3]), month, int(m[1]), text)
+
+    iso_match = ISO_DATE_RE.match(text)
+    if iso_match:
+        return _build_iso_date(int(iso_match[1]), int(iso_match[2]), int(iso_match[3]), text)
+
+    numeric_match = NUMERIC_DATE_RE.match(text)
+    if numeric_match:
+        day, month, year = int(numeric_match[1]), int(numeric_match[2]), int(numeric_match[3])
+        return _build_iso_date(year, month, day, text)
+
+    thai_match = THAI_DATE_RE.match(text)
+    if thai_match:
+        day = int(thai_match[1])
+        month_token = thai_match[2]
+        year = int(thai_match[3])
+        month = THAI_MONTHS.get(month_token) or THAI_MONTHS.get(month_token.rstrip("."))
+        if month is not None:
+            return _build_iso_date(year, month, day, text)
+
     return text
 
 
@@ -153,43 +188,52 @@ def normalize_number(value: Any, decimals: int = 2) -> Decimal | None:
     value = normalize_missing(value)
     if value is None or isinstance(value, bool):
         return None
+
     try:
-        raw = (
-            str(value)
-            if isinstance(value, (int, float))
-            else CURRENCY_RE.sub("", ZW_RE.sub("", str(value)).translate(THAI_DIGITS))
-        )
-        num = value if isinstance(value, Decimal) else Decimal(raw)
+        if isinstance(value, Decimal):
+            number = value
+        elif isinstance(value, (int, float)):
+            number = Decimal(str(value))
+        else:
+            cleaned = ZERO_WIDTH_CHARS_RE.sub("", str(value)).translate(THAI_DIGIT_TABLE)
+            cleaned = CURRENCY_NOISE_RE.sub("", cleaned)
+            number = Decimal(cleaned)
     except InvalidOperation:
         return None
-    quant = Decimal("1") if decimals == 0 else Decimal("1").scaleb(-decimals)
-    return num.quantize(quant, rounding=ROUND_HALF_UP)
+
+    quantum = Decimal("1") if decimals == 0 else Decimal("1").scaleb(-decimals)
+    return number.quantize(quantum, rounding=ROUND_HALF_UP)
 
 
-def normalize_document(doc: dict[str, Any]) -> dict[str, Any]:
-    raw_items = doc.get("line_items") if isinstance(doc.get("line_items"), list) else []
-    doc_type = normalize_thai_text(doc.get("doc_type"))
-    currency = normalize_thai_text(doc.get("currency"))
+def normalize_document(document: dict[str, Any]) -> dict[str, Any]:
+    raw_items = document.get("line_items")
+    items = raw_items if isinstance(raw_items, list) else []
+    normalized_items = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        normalized_items.append(
+            {
+                "description": normalize_thai_text(item.get("description")) or "",
+                "quantity": normalize_number(item.get("quantity")),
+                "unit_price": normalize_number(item.get("unit_price")),
+                "amount": normalize_number(item.get("amount")),
+            }
+        )
+
+    doc_type = normalize_thai_text(document.get("doc_type"))
+    currency = normalize_thai_text(document.get("currency"))
     return {
         "doc_type": doc_type.lower() if doc_type else None,
-        "doc_number": normalize_thai_text(doc.get("doc_number")),
-        "issue_date": normalize_date(doc.get("issue_date")),
-        "seller_name": normalize_company_name(doc.get("seller_name")),
-        "seller_tax_id": normalize_tax_id(doc.get("seller_tax_id")),
-        "buyer_name": normalize_company_name(doc.get("buyer_name")),
-        "buyer_tax_id": normalize_tax_id(doc.get("buyer_tax_id")),
+        "doc_number": normalize_thai_text(document.get("doc_number")),
+        "issue_date": normalize_date(document.get("issue_date")),
+        "seller_name": normalize_company_name(document.get("seller_name")),
+        "seller_tax_id": normalize_tax_id(document.get("seller_tax_id")),
+        "buyer_name": normalize_company_name(document.get("buyer_name")),
+        "buyer_tax_id": normalize_tax_id(document.get("buyer_tax_id")),
         "currency": currency.upper() if currency else None,
-        "subtotal": normalize_number(doc.get("subtotal")),
-        "vat_amount": normalize_number(doc.get("vat_amount")),
-        "grand_total": normalize_number(doc.get("grand_total")),
-        "line_items": [
-            {
-                "description": normalize_thai_text(i.get("description")) or "",
-                "quantity": normalize_number(i.get("quantity")),
-                "unit_price": normalize_number(i.get("unit_price")),
-                "amount": normalize_number(i.get("amount")),
-            }
-            for i in raw_items
-            if isinstance(i, dict)
-        ],
+        "subtotal": normalize_number(document.get("subtotal")),
+        "vat_amount": normalize_number(document.get("vat_amount")),
+        "grand_total": normalize_number(document.get("grand_total")),
+        "line_items": normalized_items,
     }

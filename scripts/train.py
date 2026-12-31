@@ -12,18 +12,20 @@ from siamdoc.dataset import SiamDocDataset, make_collator
 
 
 def _configure_vision_modules(model: Any, freeze_vision: bool, train_merger: bool) -> None:
-    for name, param in model.named_parameters():
-        low = name.lower()
-        if "merger" in low or "multi_modal_projector" in low:
+    for param_name, param in model.named_parameters():
+        lower_name = param_name.lower()
+        is_merger = "merger" in lower_name or "multi_modal_projector" in lower_name
+        is_vision = "visual" in lower_name or "vision_tower" in lower_name
+        if is_merger:
             param.requires_grad = train_merger
-        elif freeze_vision and ("visual" in low or "vision_tower" in low):
+        elif freeze_vision and is_vision:
             param.requires_grad = False
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="Train Qwen3-VL QLoRA student.")
-    p.add_argument("--config", type=Path, required=True)
-    config_path = p.parse_args().config
+    parser = argparse.ArgumentParser(description="Train Qwen3-VL QLoRA student.")
+    parser.add_argument("--config", type=Path, required=True)
+    config_path = parser.parse_args().config
 
     try:
         import torch
@@ -36,66 +38,76 @@ def main() -> None:
             TrainingArguments,
         )
     except ImportError as exc:
-        raise SystemExit(f'Missing dep ({exc}). Install: pip install -e ".[train]"') from exc
+        raise SystemExit(f'Missing dependency ({exc}). Install: pip install -e ".[train]"') from exc
 
-    cfg = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    m, lc, img, d, tr = cfg["model"], cfg["lora"], cfg["image"], cfg["data"], cfg["training"]
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    model_cfg = config["model"]
+    lora_cfg = config["lora"]
+    image_cfg = config["image"]
+    data_cfg = config["data"]
+    training_cfg = config["training"]
 
     processor = AutoProcessor.from_pretrained(
-        m["base_model"], min_pixels=int(img["min_pixels"]), max_pixels=int(img["max_pixels"])
+        model_cfg["base_model"],
+        min_pixels=int(image_cfg["min_pixels"]),
+        max_pixels=int(image_cfg["max_pixels"]),
+    )
+    quantization_config = BitsAndBytesConfig(
+        load_in_4bit=bool(model_cfg["load_in_4bit"]),
+        bnb_4bit_quant_type=model_cfg["bnb_4bit_quant_type"],
+        bnb_4bit_use_double_quant=bool(model_cfg["bnb_4bit_use_double_quant"]),
+        bnb_4bit_compute_dtype=getattr(torch, model_cfg["bnb_4bit_compute_dtype"]),
     )
     model = AutoModelForImageTextToText.from_pretrained(
-        m["base_model"],
-        quantization_config=BitsAndBytesConfig(
-            load_in_4bit=bool(m["load_in_4bit"]),
-            bnb_4bit_quant_type=m["bnb_4bit_quant_type"],
-            bnb_4bit_use_double_quant=bool(m["bnb_4bit_use_double_quant"]),
-            bnb_4bit_compute_dtype=getattr(torch, m["bnb_4bit_compute_dtype"]),
-        ),
-        torch_dtype=getattr(torch, m["torch_dtype"]),
-        attn_implementation=m.get("attn_implementation", "sdpa"),
+        model_cfg["base_model"],
+        quantization_config=quantization_config,
+        torch_dtype=getattr(torch, model_cfg["torch_dtype"]),
+        attn_implementation=model_cfg.get("attn_implementation", "sdpa"),
         device_map="auto",
     )
     model.config.use_cache = False
-    model = get_peft_model(
-        prepare_model_for_kbit_training(model),
-        LoraConfig(
-            r=int(lc["r"]),
-            lora_alpha=int(lc["lora_alpha"]),
-            lora_dropout=float(lc["lora_dropout"]),
-            bias=lc.get("bias", "none"),
-            target_modules=list(lc["target_modules"]),
-            task_type="CAUSAL_LM",
-        ),
+
+    model = prepare_model_for_kbit_training(model)
+    peft_config = LoraConfig(
+        r=int(lora_cfg["r"]),
+        lora_alpha=int(lora_cfg["lora_alpha"]),
+        lora_dropout=float(lora_cfg["lora_dropout"]),
+        bias=lora_cfg.get("bias", "none"),
+        target_modules=list(lora_cfg["target_modules"]),
+        task_type="CAUSAL_LM",
     )
+    model = get_peft_model(model, peft_config)
     _configure_vision_modules(
         model,
-        bool(lc.get("freeze_vision_encoder", True)),
-        bool(lc.get("train_merger_projector", True)),
+        freeze_vision=bool(lora_cfg.get("freeze_vision_encoder", True)),
+        train_merger=bool(lora_cfg.get("train_merger_projector", True)),
     )
     model.print_trainable_parameters()
 
-    train_ds = SiamDocDataset(Path(d["train_file"]), mode=d["mode"])
-    eval_ds = (
-        SiamDocDataset(Path(d["val_file"]), mode=d["mode"])
-        if Path(d["val_file"]).exists()
-        else None
-    )
-    args = TrainingArguments(
-        **{k: v for k, v in tr.items() if k != "eval_strategy"},
-        eval_strategy=tr["eval_strategy"] if eval_ds else "no",
+    train_dataset = SiamDocDataset(Path(data_cfg["train_file"]), mode=data_cfg["mode"])
+    val_path = Path(data_cfg["val_file"])
+    eval_dataset = SiamDocDataset(val_path, mode=data_cfg["mode"]) if val_path.exists() else None
+
+    trainer_kwargs = {key: value for key, value in training_cfg.items() if key != "eval_strategy"}
+    eval_strategy = training_cfg["eval_strategy"] if eval_dataset is not None else "no"
+    training_args = TrainingArguments(
+        **trainer_kwargs,
+        eval_strategy=eval_strategy,
         remove_unused_columns=False,
     )
-    Trainer(
+    trainer = Trainer(
         model=model,
-        args=args,
-        train_dataset=train_ds,
-        eval_dataset=eval_ds,
-        data_collator=make_collator(processor, int(d["max_seq_length"])),
-    ).train()
-    model.save_pretrained(tr["output_dir"])
-    processor.save_pretrained(tr["output_dir"])
-    print(f"Saved adapter & processor -> {tr['output_dir']}")
+        args=training_args,
+        train_dataset=train_dataset,
+        eval_dataset=eval_dataset,
+        data_collator=make_collator(processor, int(data_cfg["max_seq_length"])),
+    )
+    trainer.train()
+
+    output_dir = training_cfg["output_dir"]
+    model.save_pretrained(output_dir)
+    processor.save_pretrained(output_dir)
+    print(f"Saved adapter and processor to {output_dir}")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Unified evaluation metrics for thai_doc (F1/Hungarian) and code_grade (MAE/RMSE/QWK).
+"""Evaluation metrics for thai_doc (F1, Hungarian matching) and code_grade (MAE, RMSE, QWK).
 
 Refs:
   - SciPy `scipy.optimize.linear_sum_assignment`: https://docs.scipy.org/
@@ -37,77 +37,122 @@ NUMERIC_FIELDS = frozenset(
 )
 
 
-def _values_match(gv: Any, pv: Any, field: str, tol: Decimal) -> bool:
-    if gv is None or pv is None:
-        return gv is None and pv is None
-    if field in NUMERIC_FIELDS and isinstance(gv, Decimal) and isinstance(pv, Decimal):
-        return abs(gv - pv) <= tol
-    return gv == pv
+def _values_match(
+    expected_value: Any, predicted_value: Any, field_name: str, tolerance: Decimal
+) -> bool:
+    if expected_value is None or predicted_value is None:
+        return expected_value is None and predicted_value is None
+    if (
+        field_name in NUMERIC_FIELDS
+        and isinstance(expected_value, Decimal)
+        and isinstance(predicted_value, Decimal)
+    ):
+        return abs(expected_value - predicted_value) <= tolerance
+    return expected_value == predicted_value
 
 
-def _update_counts(counts: list[int], gv: Any, pv: Any, field: str, tol: Decimal) -> None:
-    g_empty, p_empty = gv is None or gv == "", pv is None or pv == ""
-    if g_empty and p_empty:
+def _update_counts(
+    counts: dict[str, int],
+    expected_value: Any,
+    predicted_value: Any,
+    field_name: str,
+    tolerance: Decimal,
+) -> None:
+    expected_empty = expected_value is None or expected_value == ""
+    predicted_empty = predicted_value is None or predicted_value == ""
+    if expected_empty and predicted_empty:
         return
-    if not g_empty and not p_empty and _values_match(gv, pv, field, tol):
-        counts[0] += 1
+
+    if (
+        not expected_empty
+        and not predicted_empty
+        and _values_match(expected_value, predicted_value, field_name, tolerance)
+    ):
+        counts["tp"] += 1
     else:
-        counts[1] += int(not p_empty)
-        counts[2] += int(not g_empty)
+        if not predicted_empty:
+            counts["fp"] += 1
+        if not expected_empty:
+            counts["fn"] += 1
 
 
-def _prf(tp: int, fp: int, fn: int) -> dict[str, float]:
-    p = tp / (tp + fp) if (tp + fp) else 0.0
-    r = tp / (tp + fn) if (tp + fn) else 0.0
-    f1 = (2 * p * r / (p + r)) if (p + r) else 0.0
-    return {"precision": p, "recall": r, "f1": f1, "tp": tp, "fp": fp, "fn": fn}
+def _compute_prf(tp: int, fp: int, fn: int) -> dict[str, float]:
+    precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+    recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+    f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) > 0 else 0.0
+    return {"precision": precision, "recall": recall, "f1": f1, "tp": tp, "fp": fp, "fn": fn}
 
 
-def _non_empty_fields(item: dict[str, Any]) -> int:
-    return sum(1 for f in LINE_ITEM_FIELDS if item.get(f) not in (None, ""))
+def _count_non_empty_fields(item: dict[str, Any]) -> int:
+    return sum(1 for field_name in LINE_ITEM_FIELDS if item.get(field_name) not in (None, ""))
 
 
-def _item_sim(gt_item: dict[str, Any], pred_item: dict[str, Any], tol: Decimal) -> float:
-    desc = SequenceMatcher(
-        None, gt_item.get("description", ""), pred_item.get("description", "")
+def _line_item_similarity(
+    expected_item: dict[str, Any], predicted_item: dict[str, Any], tolerance: Decimal
+) -> float:
+    description_similarity = SequenceMatcher(
+        None,
+        expected_item.get("description", ""),
+        predicted_item.get("description", ""),
     ).ratio()
-    amt = (
-        1.0 if _values_match(gt_item.get("amount"), pred_item.get("amount"), "amount", tol) else 0.0
+    amount_matches = _values_match(
+        expected_item.get("amount"), predicted_item.get("amount"), "amount", tolerance
     )
-    return 0.6 * desc + 0.4 * amt
+    amount_score = 1.0 if amount_matches else 0.0
+    return 0.6 * description_similarity + 0.4 * amount_score
 
 
 def score_line_items(
-    gts: list[dict[str, Any]],
-    preds: list[dict[str, Any] | None],
+    ground_truths: list[dict[str, Any]],
+    predictions: list[dict[str, Any] | None],
     num_tol: Decimal = Decimal("0.01"),
     *,
     normalized: bool = False,
 ) -> dict[str, float]:
-    counts = [0, 0, 0]
-    for gt_raw, pred_raw in zip(gts, preds, strict=True):
-        gt_items = (gt_raw if normalized else normalize_document(gt_raw))["line_items"]
-        pred_items = (
-            []
-            if pred_raw is None
-            else (pred_raw if normalized else normalize_document(pred_raw))["line_items"]
-        )
-        if not gt_items or not pred_items:
-            counts[1] += sum(_non_empty_fields(p) for p in pred_items)
-            counts[2] += sum(_non_empty_fields(g) for g in gt_items)
+    counts = {"tp": 0, "fp": 0, "fn": 0}
+    for ground_truth_raw, prediction_raw in zip(ground_truths, predictions, strict=True):
+        expected_doc = ground_truth_raw if normalized else normalize_document(ground_truth_raw)
+        if prediction_raw is None:
+            predicted_items: list[dict[str, Any]] = []
+        else:
+            predicted_doc = prediction_raw if normalized else normalize_document(prediction_raw)
+            predicted_items = predicted_doc["line_items"]
+        expected_items = expected_doc["line_items"]
+
+        if not expected_items or not predicted_items:
+            counts["fp"] += sum(_count_non_empty_fields(item) for item in predicted_items)
+            counts["fn"] += sum(_count_non_empty_fields(item) for item in expected_items)
             continue
-        cost = [[1.0 - _item_sim(g, p, num_tol) for p in pred_items] for g in gt_items]
-        row_ind, col_ind = linear_sum_assignment(cost)
-        for r, c in zip(row_ind, col_ind, strict=True):
-            for f in LINE_ITEM_FIELDS:
-                _update_counts(counts, gt_items[r].get(f), pred_items[c].get(f), f, num_tol)
-        counts[2] += sum(
-            _non_empty_fields(g) for i, g in enumerate(gt_items) if i not in set(row_ind.tolist())
-        )
-        counts[1] += sum(
-            _non_empty_fields(p) for i, p in enumerate(pred_items) if i not in set(col_ind.tolist())
-        )
-    return _prf(*counts)
+
+        cost_matrix = [
+            [
+                1.0 - _line_item_similarity(exp_item, pred_item, num_tol)
+                for pred_item in predicted_items
+            ]
+            for exp_item in expected_items
+        ]
+        row_indices, col_indices = linear_sum_assignment(cost_matrix)
+        matched_expected = set(row_indices.tolist())
+        matched_predicted = set(col_indices.tolist())
+
+        for row_idx, col_idx in zip(row_indices, col_indices, strict=True):
+            for field_name in LINE_ITEM_FIELDS:
+                _update_counts(
+                    counts,
+                    expected_items[row_idx].get(field_name),
+                    predicted_items[col_idx].get(field_name),
+                    field_name,
+                    num_tol,
+                )
+
+        for idx, item in enumerate(expected_items):
+            if idx not in matched_expected:
+                counts["fn"] += _count_non_empty_fields(item)
+        for idx, item in enumerate(predicted_items):
+            if idx not in matched_predicted:
+                counts["fp"] += _count_non_empty_fields(item)
+
+    return _compute_prf(counts["tp"], counts["fp"], counts["fn"])
 
 
 def evaluate_thai_doc(
@@ -116,43 +161,76 @@ def evaluate_thai_doc(
     mode: str = "direct_json",
     num_tol: float = 0.01,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    tol = Decimal(str(num_tol))
-    gts, preds, errors_out = [], [], []
-    strict_valid = 0
-    for rec in records:
-        raw = rec.get("raw_output", "")
-        parsed, errs = parse_and_validate(
-            raw, schema, mode=mode, require_think=(mode == "cot_json")
-        )
-        gts.append(normalize_document(rec["ground_truth"]))
-        if not errs and parsed is not None:
-            strict_valid += 1
-            preds.append(normalize_document(parsed))
-        else:
-            usable = parsed is not None and not any(e.startswith("invalid_json") for e in errs)
-            preds.append(normalize_document(parsed) if usable else None)
-            errors_out.append({"doc_id": rec.get("doc_id"), "errors": errs, "raw_output": raw})
+    tolerance = Decimal(str(num_tol))
+    ground_truths: list[dict[str, Any]] = []
+    predictions: list[dict[str, Any] | None] = []
+    error_cases: list[dict[str, Any]] = []
+    strict_valid_count = 0
 
-    per_field_counts = {f: [0, 0, 0] for f in HEADER_FIELDS}
-    for gt, pred in zip(gts, preds, strict=True):
-        for f in HEADER_FIELDS:
-            _update_counts(per_field_counts[f], gt.get(f), pred.get(f) if pred else None, f, tol)
-    per_field = {f: _prf(*c) for f, c in per_field_counts.items()}
-    micro = _prf(*(sum(c[i] for c in per_field_counts.values()) for i in range(3)))
-    macro_f1 = sum(m["f1"] for m in per_field.values()) / len(HEADER_FIELDS)
-    line_items = score_line_items(gts, preds, num_tol=tol, normalized=True)
-    n = len(records)
+    for record in records:
+        raw_output = record.get("raw_output", "")
+        parsed, parse_errors = parse_and_validate(
+            raw_output, schema, mode=mode, require_think=(mode == "cot_json")
+        )
+        ground_truths.append(normalize_document(record["ground_truth"]))
+
+        if not parse_errors and parsed is not None:
+            strict_valid_count += 1
+            predictions.append(normalize_document(parsed))
+        else:
+            has_syntax_error = any(err.startswith("invalid_json") for err in parse_errors)
+            usable = parsed is not None and not has_syntax_error
+            predictions.append(normalize_document(parsed) if usable else None)
+            error_cases.append(
+                {
+                    "doc_id": record.get("doc_id"),
+                    "errors": parse_errors,
+                    "raw_output": raw_output,
+                }
+            )
+
+    per_field_counts = {field: {"tp": 0, "fp": 0, "fn": 0} for field in HEADER_FIELDS}
+    for expected_doc, predicted_doc in zip(ground_truths, predictions, strict=True):
+        for field_name in HEADER_FIELDS:
+            predicted_value = predicted_doc.get(field_name) if predicted_doc else None
+            _update_counts(
+                per_field_counts[field_name],
+                expected_doc.get(field_name),
+                predicted_value,
+                field_name,
+                tolerance,
+            )
+
+    per_field_metrics = {
+        field: _compute_prf(counts["tp"], counts["fp"], counts["fn"])
+        for field, counts in per_field_counts.items()
+    }
+    total_tp = sum(counts["tp"] for counts in per_field_counts.values())
+    total_fp = sum(counts["fp"] for counts in per_field_counts.values())
+    total_fn = sum(counts["fn"] for counts in per_field_counts.values())
+    micro_metrics = _compute_prf(total_tp, total_fp, total_fn)
+    macro_f1 = sum(metric["f1"] for metric in per_field_metrics.values()) / len(HEADER_FIELDS)
+    line_item_metrics = score_line_items(
+        ground_truths, predictions, num_tol=tolerance, normalized=True
+    )
+
+    total_samples = len(records)
+    validity_pct = (100.0 * strict_valid_count / total_samples) if total_samples else 0.0
     return {
         "task": "thai_doc",
-        "num_samples": n,
+        "num_samples": total_samples,
         "mode": mode,
-        "strict_json_validity_pct": (100.0 * strict_valid / n) if n else 0.0,
-        "header_micro_f1_pct": 100.0 * micro["f1"],
+        "strict_json_validity_pct": validity_pct,
+        "header_micro_f1_pct": 100.0 * micro_metrics["f1"],
         "header_macro_f1_pct": 100.0 * macro_f1,
-        "line_item_f1_pct": 100.0 * line_items["f1"],
-        "header_metrics": {"micro": micro, "macro_f1": macro_f1, "per_field": per_field},
-        "line_item_metrics": line_items,
-    }, errors_out
+        "line_item_f1_pct": 100.0 * line_item_metrics["f1"],
+        "header_metrics": {
+            "micro": micro_metrics,
+            "macro_f1": macro_f1,
+            "per_field": per_field_metrics,
+        },
+        "line_item_metrics": line_item_metrics,
+    }, error_cases
 
 
 def evaluate_code_grade(
@@ -161,66 +239,85 @@ def evaluate_code_grade(
     mode: str = "cot_json",
     score_tolerance: float = 0.01,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    n = len(records)
-    strict_valid = arithmetic_ok = 0
-    gt_scores, pred_scores, gt_v, pred_v, errors_out = [], [], [], [], []
-    for rec in records:
-        gt, raw = rec["ground_truth"], rec.get("raw_output", "")
-        parsed, errs = parse_and_validate(
-            raw, schema, mode=mode, require_think=(mode == "cot_json")
+    total_samples = len(records)
+    strict_valid_count = 0
+    consistent_count = 0
+    expected_scores: list[float] = []
+    predicted_scores: list[float] = []
+    expected_verdicts: list[str] = []
+    predicted_verdicts: list[str] = []
+    error_cases: list[dict[str, Any]] = []
+
+    for record in records:
+        ground_truth = record["ground_truth"]
+        raw_output = record.get("raw_output", "")
+        parsed, parse_errors = parse_and_validate(
+            raw_output, schema, mode=mode, require_think=(mode == "cot_json")
         )
-        if not errs and parsed is not None:
-            strict_valid += 1
-            _, gate_errs, _ = check_code_grade(
-                raw,
+        if not parse_errors and parsed is not None:
+            strict_valid_count += 1
+            _, gate_errors, _ = check_code_grade(
+                raw_output,
                 schema,
                 score_tolerance=score_tolerance,
                 require_think_block=(mode == "cot_json"),
             )
-            arithmetic_ok += int(not gate_errs)
-            gt_scores.append(float(gt["total_score"]))
-            pred_scores.append(float(parsed["total_score"]))
-            gt_v.append(gt["verdict"])
-            pred_v.append(parsed["verdict"])
+            if not gate_errors:
+                consistent_count += 1
+            expected_scores.append(float(ground_truth["total_score"]))
+            predicted_scores.append(float(parsed["total_score"]))
+            expected_verdicts.append(ground_truth["verdict"])
+            predicted_verdicts.append(parsed["verdict"])
         else:
-            errors_out.append(
+            error_cases.append(
                 {
-                    "doc_id": rec.get("doc_id") or rec.get("submission_id"),
-                    "errors": errs,
-                    "raw_output": raw,
+                    "doc_id": record.get("doc_id") or record.get("submission_id"),
+                    "errors": parse_errors,
+                    "raw_output": raw_output,
                 }
             )
 
-    if gt_scores:
-        diffs = [p - g for g, p in zip(gt_scores, pred_scores, strict=True)]
-        mae = sum(abs(d) for d in diffs) / len(diffs)
-        rmse = math.sqrt(sum(d * d for d in diffs) / len(diffs))
-        acc = 100.0 * sum(g == p for g, p in zip(gt_v, pred_v, strict=True)) / len(gt_v)
-        macro_f1 = 100.0 * float(f1_score(gt_v, pred_v, average="macro", zero_division=0))
+    if expected_scores:
+        score_diffs = [
+            pred - exp for exp, pred in zip(expected_scores, predicted_scores, strict=True)
+        ]
+        mae = sum(abs(diff) for diff in score_diffs) / len(score_diffs)
+        rmse = math.sqrt(sum(diff * diff for diff in score_diffs) / len(score_diffs))
+        matches = sum(
+            exp == pred for exp, pred in zip(expected_verdicts, predicted_verdicts, strict=True)
+        )
+        verdict_accuracy_pct = 100.0 * matches / len(expected_verdicts)
+        verdict_macro_f1_pct = 100.0 * float(
+            f1_score(expected_verdicts, predicted_verdicts, average="macro", zero_division=0)
+        )
         qwk: float | None = None
-        if len(gt_scores) >= 2 and (len(set(gt_scores)) > 1 or len(set(pred_scores)) > 1):
-            val = float(
-                cohen_kappa_score(
-                    [round(x) for x in gt_scores],
-                    [round(x) for x in pred_scores],
-                    weights="quadratic",
-                )
+        has_variance = len(set(expected_scores)) > 1 or len(set(predicted_scores)) > 1
+        if len(expected_scores) >= 2 and has_variance:
+            rounded_expected = [round(score) for score in expected_scores]
+            rounded_predicted = [round(score) for score in predicted_scores]
+            kappa = float(
+                cohen_kappa_score(rounded_expected, rounded_predicted, weights="quadratic")
             )
-            qwk = None if math.isnan(val) else round(val, 4)
+            qwk = None if math.isnan(kappa) else round(kappa, 4)
     else:
-        mae = rmse = acc = macro_f1 = 0.0
+        mae = 0.0
+        rmse = 0.0
+        verdict_accuracy_pct = 0.0
+        verdict_macro_f1_pct = 0.0
         qwk = None
 
+    validity_pct = round(100.0 * strict_valid_count / total_samples, 2) if total_samples else 0.0
+    consistency_pct = round(100.0 * consistent_count / total_samples, 2) if total_samples else 0.0
     return {
         "task": "code_grade",
-        "num_samples": n,
-        "scored_samples": len(gt_scores),
+        "num_samples": total_samples,
+        "scored_samples": len(expected_scores),
         "mode": mode,
-        "strict_json_validity_pct": round(100.0 * strict_valid / n, 2) if n else 0.0,
-        "rubric_consistency_pct": round(100.0 * arithmetic_ok / n, 2) if n else 0.0,
+        "strict_json_validity_pct": validity_pct,
+        "rubric_consistency_pct": consistency_pct,
         "score_mae": round(mae, 4),
         "score_rmse": round(rmse, 4),
         "qwk": qwk,
-        "verdict_accuracy_pct": round(acc, 2),
-        "verdict_macro_f1_pct": round(macro_f1, 2),
-    }, errors_out
+        "verdict_accuracy_pct": round(verdict_accuracy_pct, 2),
+        "verdict_macro_f1_pct": round(verdict_macro_f1_pct, 2),
+    }, error_cases
