@@ -18,12 +18,21 @@ def _configure_vision_modules(model: Any, freeze_vision: bool, train_merger: boo
         is_merger = "merger" in lower_name or "multi_modal_projector" in lower_name
         is_vision = "visual" in lower_name or "vision_tower" in lower_name
         if is_merger:
-            # 4-bit bitsandbytes weights are stored as uint8 and cannot require gradients.
+            # 4-bit bitsandbytes weights are uint8 and cannot require gradients.
             if not param.is_floating_point():
                 continue
             param.requires_grad = train_merger
         elif freeze_vision and is_vision:
             param.requires_grad = False
+
+
+def _upcast_trainable_params_to_fp32(model: Any) -> None:
+    # PyTorch fp16 GradScaler refuses to unscale fp16 gradients; master weights must be fp32.
+    import torch
+
+    for param in model.parameters():
+        if param.requires_grad and param.is_floating_point() and param.dtype != torch.float32:
+            param.data = param.data.float()
 
 
 def main() -> None:
@@ -86,6 +95,8 @@ def main() -> None:
         freeze_vision=bool(lora_cfg.get("freeze_vision_encoder", True)),
         train_merger=bool(lora_cfg.get("train_merger_projector", True)),
     )
+    if training_cfg.get("fp16"):
+        _upcast_trainable_params_to_fp32(model)
     model.print_trainable_parameters()
 
     train_dataset = SiamDocDataset(Path(data_cfg["train_file"]), mode=data_cfg["mode"])
