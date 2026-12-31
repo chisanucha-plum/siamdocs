@@ -3,7 +3,7 @@ MANIFEST ?= data/raw/manifest.jsonl
 TEACHER_CFG ?= configs/distill_teacher.yaml
 SCHEMA ?= configs/schema.json
 
-.PHONY: help split distill filter train-4b train-8b merge export-gguf eval test
+.PHONY: help split distill filter train-4b train-8b merge export-gguf push-hub eval test
 
 help:
 	@echo "SiamDoc Makefile targets:"
@@ -14,6 +14,7 @@ help:
 	@echo "  make train-8b     - QLoRA fine-tune Qwen3-VL-8B (ablation)"
 	@echo "  make merge        - Merge LoRA adapter back into base model"
 	@echo "  make export-gguf  - Convert merged HF model to GGUF Q4_K_M + mmproj F16"
+	@echo "  make push-hub     - Validate & upload adapter/merged/gguf to Hugging Face Hub"
 	@echo "  make eval         - Evaluate predictions against test split"
 	@echo "  make test         - Run unit test suite (pytest)"
 
@@ -37,6 +38,9 @@ merge:
 
 export-gguf:
 	bash train/export_gguf.sh $(MERGED_DIR) $(OUT_DIR) $(LLAMA_CPP_DIR)
+
+push-hub:
+	$(PYTHON) train/push_to_hub.py --folder $(RELEASE_DIR) --repo-id $(HF_REPO_ID) --artifact-type $(ARTIFACT_TYPE)
 
 eval:
 	$(PYTHON) eval/run_eval.py --config configs/llamacpp_rtx5060.yaml --split data/splits/test.jsonl --schema $(SCHEMA) --out-dir eval/results/$(RUN_NAME)

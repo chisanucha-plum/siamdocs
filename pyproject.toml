@@ -36,6 +36,9 @@ eval = [
     "pythainlp>=5.0",
     "nvidia-ml-py>=12.535",
 ]
+hub = [
+    "huggingface-hub>=0.26",
+]
 dev = [
     "pytest>=8.0",
     "ruff>=0.6",

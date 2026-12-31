@@ -57,7 +57,11 @@ make train-4b
 make merge BASE_MODEL=Qwen/Qwen3-VL-4B-Instruct ADAPTER_DIR=outputs/qwen3vl_4b_siamdoc MERGED_DIR=merged/qwen3vl_4b_siamdoc
 bash train/export_gguf.sh merged/qwen3vl_4b_siamdoc outputs/gguf /path/to/llama.cpp
 
-# 7. Evaluate on unseen test templates & benchmark RTX 5060 (8 GB VRAM)
+# 7. Validate & push release artifacts to Hugging Face Hub
+pip install -e ".[hub]"
+python train/push_to_hub.py --folder outputs/gguf --repo-id chisanucha-plum/siamdoc-qwen3vl-4b-gguf --artifact-type gguf --dry-run
+
+# 8. Evaluate on unseen test templates & benchmark RTX 5060 (8 GB VRAM)
 make eval RUN_NAME=qwen3vl_4b_direct_json
 ```
 
@@ -73,6 +77,13 @@ make eval RUN_NAME=qwen3vl_4b_direct_json
 | **Qwen3-VL-8B** *(SiamDoc Distilled)* | 8B / Q4_K_M | Direct JSON | — | — | — | — | — |
 
 > Report **Unconstrained** and **Constrained (GBNF JSON Schema)** validity separately so grammar enforcement does not mask distillation gains.
+
+## References
+
+- [llama.cpp](https://github.com/ggml-org/llama.cpp) — 2-pass VLM GGUF conversion (`--mmproj`), `llama-quantize`, `llama-server`
+- [Hugging Face Model Cards](https://huggingface.co/docs/hub/model-cards) & [Upload Guide](https://huggingface.co/docs/huggingface_hub/guides/upload)
+- [PyThaiNLP](https://pythainlp.org/) — Thai Unicode/vowel/tone normalization (`pythainlp.util.normalize`)
+- [SciPy](https://docs.scipy.org/) — Hungarian matching (`scipy.optimize.linear_sum_assignment`)
 
 ## Privacy & License
 
