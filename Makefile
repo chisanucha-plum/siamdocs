@@ -27,6 +27,9 @@ distill:
 filter:
 	$(PYTHON) data/scripts/filter_distilled.py --input data/distilled/teacher_raw.jsonl --schema $(SCHEMA) --out data/distilled/teacher_filtered.jsonl --stats data/distilled/rejection_stats.json
 
+filter-code:
+	$(PYTHON) data/scripts/filter_code_grade.py --input data/distilled/code_grade_raw.jsonl --schema configs/schema_code_grade.json --out data/distilled/code_grade_filtered.jsonl --stats data/distilled/code_grade_rejection_stats.json
+
 train-4b:
 	$(PYTHON) train/train_qlora.py --config configs/qlora_qwen3vl_4b.yaml
 

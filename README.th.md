@@ -10,9 +10,10 @@
 
 ## ขอบเขตโปรเจกต์
 
-- **โจทย์:** สกัดข้อมูลเอกสารการเงินภาษาไทยเข้าสู่ JSON Schema กลาง (`configs/schema.json`)
-- **ประเภทเอกสาร:** ใบกำกับภาษี (`tax_invoice`), ใบเสร็จรับเงิน (`receipt`), ใบส่งของ (`delivery_note`)
-- **Teacher Model:** `Muse Glimmer 1.5 (30B)` สร้างเป้าหมายแบบ `<think>` (CoT) + `<json>` พร้อมคัดกรองด้วย Rejection Sampling
+- **โจทย์ (Dual-Schema Multi-Task VLM):**
+  1. `thai_doc`: สกัดข้อมูลเอกสารการเงินภาษาไทย (`tax_invoice`, `receipt`, `delivery_note`) ตาม `configs/schema.json`
+  2. `code_grade`: ตรวจงานเขียนโปรแกรมของนักเรียนจาก **ภาพแคปหน้าจอ IDE/Terminal** และ **ไฟล์โค้ด / PDF** (ใช้ Hybrid Input Router — ส่ง source code เป็นข้อความตรง ๆ ไม่แปลงเป็นภาพ) ตาม `configs/schema_code_grade.json`
+- **Teacher Model:** `Muse Glimmer 1.5 (30B)` สร้างเป้าหมายแบบ `<think>` (CoT) + `<json>` พร้อมคัดกรองด้วย Rejection Sampling แยกตามโจทย์
 - **Student Model:** `Qwen3-VL-4B-Instruct` (โมเดลหลักสำหรับ 8 GB VRAM) และ `Qwen3-VL-8B-Instruct` (Ablation)
 - **Target Inference Hardware:** NVIDIA RTX 5060 (8 GB VRAM) ผ่าน `llama.cpp` (`Q4_K_M` LLM + `mmproj` ระดับ `F16` หรือ `Q8_0`)
 

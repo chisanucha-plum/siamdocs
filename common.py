@@ -27,6 +27,20 @@ USER_PROMPT = (
     "Convert dates to YYYY-MM-DD (Christian Era), strip dashes from 13-digit Tax IDs, "
     "output pure numbers, and keep Thai text exact."
 )
+SYSTEM_CODE_GRADE_COT = (
+    "You are a fair Thai computer science teaching assistant. "
+    "Output exactly <think>...</think> (code/output trace, bug check, rubric scoring, sum check) "
+    "followed by <json>...</json> matching configs/schema_code_grade.json."
+)
+SYSTEM_CODE_GRADE_DIRECT = (
+    "You are a fair Thai computer science teaching assistant. "
+    "Return ONLY a single valid JSON object matching configs/schema_code_grade.json. "
+    "Do not include markdown fences."
+)
+USER_CODE_GRADE_PROMPT = (
+    "Grade this student coding submission against the provided rubric. "
+    "Verify criterion bounds, exact total score sum, and verdict threshold."
+)
 
 
 def load_jsonl(path: Path) -> list[dict[str, Any]]:

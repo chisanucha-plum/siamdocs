@@ -10,9 +10,10 @@ Structured Thai Document Extraction (image → strict JSON) via Vision-Language 
 
 ## Scope
 
-- **Task:** Structured extraction of Thai financial documents into a unified strict JSON schema (`configs/schema.json`).
-- **Document Types:** Tax Invoice (`tax_invoice`), Receipt (`receipt`), Delivery Note (`delivery_note`).
-- **Teacher:** `Muse Glimmer 1.5 (30B)` generating `<think>` (CoT) + `<json>` targets with rejection sampling.
+- **Tasks (Dual-Schema Multi-Task VLM):**
+  1. `thai_doc`: Structured extraction of Thai financial documents (`tax_invoice`, `receipt`, `delivery_note`) via `configs/schema.json`.
+  2. `code_grade`: Student coding assignment grading from **IDE/terminal screenshots** and **code files / PDF text** (hybrid input router — raw source code is passed as text, never rasterized) via `configs/schema_code_grade.json`.
+- **Teacher:** `Muse Glimmer 1.5 (30B)` generating `<think>` (CoT) + `<json>` targets with task-specific rejection sampling.
 - **Student:** `Qwen3-VL-4B-Instruct` (primary, fits comfortably in 8 GB VRAM) and `Qwen3-VL-8B-Instruct` (optional ablation).
 - **Target Hardware (Inference):** NVIDIA RTX 5060 (8 GB VRAM) via `llama.cpp` (`Q4_K_M` LLM + `F16`/`Q8_0` `mmproj`).
 

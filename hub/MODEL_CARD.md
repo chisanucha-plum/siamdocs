@@ -20,7 +20,10 @@ tags:
 
 # __REPO_ID__
 
-Structured Thai financial document extraction (tax invoice, receipt, delivery note → strict JSON) distilled from **Muse Glimmer 1.5 (30B)** into `__BASE_MODEL__` using QLoRA and rejection sampling.
+Dual-task Thai Vision-Language model distilled from **Muse Glimmer 1.5 (30B)** into `__BASE_MODEL__` using QLoRA and rejection sampling:
+
+1. **`thai_doc`:** Thai financial document extraction (tax invoice, receipt, delivery note → strict JSON).
+2. **`code_grade`:** Student coding assignment grading from IDE/terminal screenshots and source code / PDF text (rubric scoring + Thai feedback).
 
 - **Code & Blueprint:** [github.com/chisanucha-plum/siamdoc](https://github.com/chisanucha-plum/siamdoc)
 - **Target Inference Hardware:** NVIDIA RTX 5060 (8 GB VRAM) via `llama.cpp` (`Q4_K_M` LLM + `F16`/`Q8_0` `mmproj`)
