@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import inspect
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,8 @@ from siamdoc.dataset import SiamDocDataset, make_collator
 def _configure_vision_modules(model: Any, freeze_vision: bool, train_merger: bool) -> None:
     for param_name, param in model.named_parameters():
         lower_name = param_name.lower()
+        if "lora_" in lower_name:
+            continue
         is_merger = "merger" in lower_name or "multi_modal_projector" in lower_name
         is_vision = "visual" in lower_name or "vision_tower" in lower_name
         if is_merger:
@@ -97,6 +100,10 @@ def main() -> None:
     )
     if not training_cfg.get("bf16"):
         _upcast_trainable_params_to_fp32(model)
+    trainable_dtypes = Counter(
+        str(param.dtype) for param in model.parameters() if param.requires_grad
+    )
+    print(f"Trainable parameter dtypes: {dict(trainable_dtypes)}")
     model.print_trainable_parameters()
 
     train_dataset = SiamDocDataset(Path(data_cfg["train_file"]), mode=data_cfg["mode"])
@@ -104,11 +111,14 @@ def main() -> None:
     eval_dataset = SiamDocDataset(val_path, mode=data_cfg["mode"]) if val_path.exists() else None
 
     trainer_kwargs = {key: value for key, value in training_cfg.items() if key != "eval_strategy"}
-    # On T4 (no bf16), disable Trainer GradScaler to avoid fp16 unscale errors with QLoRA + vision.
-    # Base 4-bit layers still compute in fp16; trainable weights stay fp32.
-    if trainer_kwargs.get("fp16"):
+    use_manual_fp16_autocast = bool(trainer_kwargs.get("fp16")) and not bool(
+        trainer_kwargs.get("bf16")
+    )
+    # On T4 (no bf16), disable Trainer GradScaler to avoid fp16 unscale errors with QLoRA + vision,
+    # while running forward/eval inside fp16 autocast so vision and LoRA dtypes stay aligned.
+    if use_manual_fp16_autocast:
         trainer_kwargs["fp16"] = False
-        print("Disabled fp16 GradScaler; trainable weights stay fp32 with 4-bit fp16 compute.")
+        print("Using fp16 autocast without GradScaler; trainable weights stay fp32.")
     # Transformers 5.x removed warmup_ratio; warmup_steps accepts float ratios directly.
     supported_args = inspect.signature(TrainingArguments.__init__).parameters
     if "warmup_ratio" in trainer_kwargs and "warmup_ratio" not in supported_args:
@@ -119,7 +129,38 @@ def main() -> None:
         eval_strategy=eval_strategy,
         remove_unused_columns=False,
     )
-    trainer = Trainer(
+
+    if use_manual_fp16_autocast:
+
+        class _FP16AutocastTrainer(Trainer):
+            def compute_loss(
+                self, model: Any, inputs: Any, return_outputs: bool = False, **kwargs: Any
+            ) -> Any:
+                with torch.amp.autocast("cuda", dtype=torch.float16):
+                    return super().compute_loss(
+                        model, inputs, return_outputs=return_outputs, **kwargs
+                    )
+
+            def prediction_step(
+                self,
+                model: Any,
+                inputs: Any,
+                prediction_loss_only: bool,
+                ignore_keys: Any = None,
+            ) -> Any:
+                with torch.amp.autocast("cuda", dtype=torch.float16):
+                    return super().prediction_step(
+                        model,
+                        inputs,
+                        prediction_loss_only=prediction_loss_only,
+                        ignore_keys=ignore_keys,
+                    )
+
+        trainer_class: type[Trainer] = _FP16AutocastTrainer
+    else:
+        trainer_class = Trainer
+
+    trainer = trainer_class(
         model=model,
         args=training_args,
         train_dataset=train_dataset,

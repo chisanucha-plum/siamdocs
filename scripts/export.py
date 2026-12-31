@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -41,23 +42,28 @@ def export_gguf(
     output_dir.mkdir(parents=True, exist_ok=True)
     converter_script = llama_cpp_dir / "convert_hf_to_gguf.py"
     quantize_binary = llama_cpp_dir / "build" / "bin" / "llama-quantize"
-    fp16_path = output_dir / "siamdoc-llm-f16.gguf"
     quantized_path = output_dir / f"siamdoc-llm-{quant}.gguf"
     mmproj_path = output_dir / f"mmproj-model-{mmproj_type}.gguf"
 
-    subprocess.run(
-        [
-            sys.executable,
-            str(converter_script),
-            str(merged_dir),
-            "--outfile",
-            str(fp16_path),
-            "--outtype",
-            "f16",
-        ],
-        check=True,
-    )
-    subprocess.run([str(quantize_binary), str(fp16_path), str(quantized_path), quant], check=True)
+    # Write intermediate ~8 GB f16 GGUF to local temp storage instead of Google Drive FUSE.
+    with tempfile.TemporaryDirectory() as temp_dir:
+        fp16_path = Path(temp_dir) / "siamdoc-llm-f16.gguf"
+        subprocess.run(
+            [
+                sys.executable,
+                str(converter_script),
+                str(merged_dir),
+                "--outfile",
+                str(fp16_path),
+                "--outtype",
+                "f16",
+            ],
+            check=True,
+        )
+        subprocess.run(
+            [str(quantize_binary), str(fp16_path), str(quantized_path), quant], check=True
+        )
+
     subprocess.run(
         [
             sys.executable,

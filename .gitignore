@@ -1,7 +1,7 @@
 # Raw data & student submissions (PDPA safe)
 data/raw/*
 data/splits/*
-data/distilled/*.jsonl
+data/distilled/*
 !data/manifest.example.jsonl
 
 # Models, adapters, GGUF exports, outputs

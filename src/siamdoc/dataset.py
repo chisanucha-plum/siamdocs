@@ -100,6 +100,32 @@ def format_target(record: dict[str, Any], mode: str = "direct_json") -> str:
     raise ValueError(f"Unsupported mode: {mode}")
 
 
+def _find_last_subsequence(sequence: list[int], pattern: list[int]) -> int:
+    """Return start index of the last occurrence of pattern in sequence, or -1."""
+    if not pattern or len(pattern) > len(sequence):
+        return -1
+    pattern_length = len(pattern)
+    for start in range(len(sequence) - pattern_length, -1, -1):
+        if sequence[start : start + pattern_length] == pattern:
+            return start
+    return -1
+
+
+def _get_assistant_marker_ids(processor: Any) -> list[int]:
+    dummy_messages = [{"role": "user", "content": [{"type": "text", "text": "x"}]}]
+    without_prompt = processor.apply_chat_template(
+        dummy_messages, tokenize=False, add_generation_prompt=False
+    )
+    with_prompt = processor.apply_chat_template(
+        dummy_messages, tokenize=False, add_generation_prompt=True
+    )
+    if with_prompt.startswith(without_prompt) and len(with_prompt) > len(without_prompt):
+        marker_text = with_prompt[len(without_prompt) :]
+    else:
+        marker_text = "<|im_start|>assistant\n"
+    return list(processor.tokenizer.encode(marker_text, add_special_tokens=False))
+
+
 class SiamDocDataset:
     def __init__(self, jsonl_path: Path, mode: str = "direct_json") -> None:
         self.records = load_jsonl(jsonl_path)
@@ -138,6 +164,8 @@ class SiamDocDataset:
 
 
 def make_collator(processor: Any, max_seq_length: int = 4096):
+    assistant_marker_ids = _get_assistant_marker_ids(processor)
+
     def collate(batch: list[dict[str, Any]]) -> dict[str, Any]:
         full_texts = [
             processor.apply_chat_template(
@@ -145,30 +173,36 @@ def make_collator(processor: Any, max_seq_length: int = 4096):
             )
             for example in batch
         ]
-        prompt_texts = [
-            processor.apply_chat_template(
-                example["messages"][:-1], tokenize=False, add_generation_prompt=True
-            )
-            for example in batch
-        ]
         flat_images = [image for example in batch for image in example["images"]]
+        # Disable truncation so expanded <|image_pad|> tokens are never sliced mid-image.
         inputs = processor(
             text=full_texts,
             images=flat_images or None,
             padding=True,
-            truncation=True,
-            max_length=max_seq_length,
+            truncation=False,
             return_tensors="pt",
         )
+        seq_length = inputs["input_ids"].shape[1]
+        if seq_length > max_seq_length:
+            raise ValueError(
+                f"Sequence length {seq_length} exceeds max_seq_length={max_seq_length}. "
+                "Lower image.max_pixels or increase data.max_seq_length."
+            )
 
-        # Mask padding and prompt tokens so loss is computed only on assistant outputs.
+        # Mask padding and everything through the assistant header marker so loss applies
+        # strictly to the assistant response tokens (safe for expanded image tokens & padding side).
         labels = inputs["input_ids"].clone()
         pad_token_id = processor.tokenizer.pad_token_id
         if pad_token_id is not None:
             labels[labels == pad_token_id] = -100
-        for row_index, prompt_text in enumerate(prompt_texts):
-            prompt_ids = processor.tokenizer(prompt_text, add_special_tokens=False)["input_ids"]
-            labels[row_index, : len(prompt_ids)] = -100
+
+        for row_index in range(inputs["input_ids"].shape[0]):
+            row_ids = inputs["input_ids"][row_index].tolist()
+            marker_start = _find_last_subsequence(row_ids, assistant_marker_ids)
+            if marker_start == -1:
+                raise ValueError("Assistant header marker not found in tokenized chat sequence.")
+            labels[row_index, : marker_start + len(assistant_marker_ids)] = -100
+
         inputs["labels"] = labels
         return inputs
 

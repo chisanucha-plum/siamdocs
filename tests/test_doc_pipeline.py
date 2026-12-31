@@ -2,9 +2,11 @@ import json
 from decimal import Decimal
 from pathlib import Path
 
+import torch
 from jsonschema import Draft202012Validator
 
 from scripts.split import audit_splits, split_by_group
+from siamdoc.dataset import make_collator
 from siamdoc.filters import check_thai_doc, is_valid_thai_tax_id, parse_and_validate
 from siamdoc.metrics import evaluate_thai_doc, score_line_items
 from siamdoc.normalizer import (
@@ -126,3 +128,79 @@ def test_template_split_and_leakage_audit():
         "test": [{"template_id": "tpl_1", "doc_type": "receipt"}],
     }
     assert audit_splits(leaky, check_hashes=False)["zero_group_overlap"] is False
+
+
+def test_collator_masks_expanded_image_tokens_and_rejects_overflow():
+    class FakeTokenizer:
+        pad_token_id = 0
+
+        def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
+            if text == "<|im_start|>assistant\n":
+                return [90, 91]
+            raise AssertionError(f"Unexpected marker: {text!r}")
+
+    class FakeProcessor:
+        tokenizer = FakeTokenizer()
+
+        def apply_chat_template(
+            self, messages, tokenize: bool = False, add_generation_prompt: bool = False
+        ) -> str:
+            if len(messages) == 1:
+                base = "<|im_start|>user\nx<|im_end|>\n"
+                return base + "<|im_start|>assistant\n" if add_generation_prompt else base
+            return "full"
+
+        def __call__(self, text, images=None, padding=True, truncation=False, return_tensors="pt"):
+            assert truncation is False
+            # Simulate expanded <|image_pad|> tokens (77), header [90, 91], and answer tokens.
+            return {
+                "input_ids": torch.tensor(
+                    [
+                        [1, 77, 77, 77, 77, 2, 90, 91, 10, 11, 12, 0],
+                        [0, 1, 77, 77, 77, 2, 90, 91, 13, 14, 15, 16],
+                    ]
+                )
+            }
+
+    collator = make_collator(FakeProcessor(), max_seq_length=32)
+    batch = [
+        {"messages": [{"role": "user"}], "images": []},
+        {"messages": [{"role": "user"}], "images": []},
+    ]
+    output = collator(batch)
+    assert output["labels"][0].tolist() == [
+        -100,
+        -100,
+        -100,
+        -100,
+        -100,
+        -100,
+        -100,
+        -100,
+        10,
+        11,
+        12,
+        -100,
+    ]
+    assert output["labels"][1].tolist() == [
+        -100,
+        -100,
+        -100,
+        -100,
+        -100,
+        -100,
+        -100,
+        -100,
+        13,
+        14,
+        15,
+        16,
+    ]
+
+    tight_collator = make_collator(FakeProcessor(), max_seq_length=8)
+    try:
+        tight_collator(batch)
+    except ValueError as exc:
+        assert "max_seq_length" in str(exc)
+    else:
+        raise AssertionError("Expected ValueError when sequence exceeds max_seq_length")
