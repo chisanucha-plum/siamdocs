@@ -95,7 +95,7 @@ def main() -> None:
         freeze_vision=bool(lora_cfg.get("freeze_vision_encoder", True)),
         train_merger=bool(lora_cfg.get("train_merger_projector", True)),
     )
-    if training_cfg.get("fp16"):
+    if not training_cfg.get("bf16"):
         _upcast_trainable_params_to_fp32(model)
     model.print_trainable_parameters()
 
@@ -104,6 +104,11 @@ def main() -> None:
     eval_dataset = SiamDocDataset(val_path, mode=data_cfg["mode"]) if val_path.exists() else None
 
     trainer_kwargs = {key: value for key, value in training_cfg.items() if key != "eval_strategy"}
+    # On T4 (no bf16), disable Trainer GradScaler to avoid fp16 unscale errors with QLoRA + vision.
+    # Base 4-bit layers still compute in fp16; trainable weights stay fp32.
+    if trainer_kwargs.get("fp16"):
+        trainer_kwargs["fp16"] = False
+        print("Disabled fp16 GradScaler; trainable weights stay fp32 with 4-bit fp16 compute.")
     # Transformers 5.x removed warmup_ratio; warmup_steps accepts float ratios directly.
     supported_args = inspect.signature(TrainingArguments.__init__).parameters
     if "warmup_ratio" in trainer_kwargs and "warmup_ratio" not in supported_args:
