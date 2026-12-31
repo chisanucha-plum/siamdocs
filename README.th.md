@@ -44,14 +44,18 @@ SiamDoc บีบอัดโมเดลให้เหลือเพียง
 
 ## ตาราง Benchmark
 
-> รัน [Eval Colab notebook](https://colab.research.google.com/github/chisanucha-plum/siamdocs/blob/main/notebooks/eval_siamdoc_colab.ipynb) (หรือ `scripts/eval.py` บน RTX 5060) เพื่อเติมตัวเลขจริง
+> วัดผลผ่าน `llama.cpp` (`-c 4096 -ngl -1 --flash-attn on -ctk q8_0 -ctv q8_0`) บน **NVIDIA L4 (22 GB)** ด้วยชุดข้อมูลสังเคราะห์ `val.jsonl` 60 รูป (`validation` split ของ Netra) — ผลบน **RTX 5060 (8 GB)** และรอบ CoT จาก **Muse Glimmer 1.5 (30B)** จะเติมเพิ่มเมื่อรันจริง
 
 | Model | Params / Quant | Mode | Micro-F1 (%) ↑ | Line-Item F1 (%) ↑ | Strict JSON (%) ↑ | Median TTFT (ms) ↓ | Peak VRAM (GB) ↓ |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | **Muse Glimmer 1.5** *(Teacher)* | 30B / — | CoT + JSON | — | — | — | — | — |
-| **Qwen3-VL-4B** *(Zero-shot)* | 4B / Q4_K_M | Direct JSON | — | — | — | — | — |
-| **SiamDoc-4B** *(Unconstrained)* | 4B / Q4_K_M | Direct JSON | — | — | — | — | — |
-| **SiamDoc-4B** *(GBNF Schema)* | 4B / Q4_K_M | Direct JSON | — | — | — | — | — |
+| **Qwen3-VL-4B** *(Zero-shot)*\* | 4B / Q4_K_M | Direct JSON | `8.04` | `0.00` | `0.00` | `1,147.9` | `4.81` |
+| **SiamDoc-4B** *(Unconstrained)* | 4B / Q4_K_M | Direct JSON | **`83.29`** | **`98.16`** | **`96.67`** | **`1,105.1`** | **`4.81`** |
+| **SiamDoc-4B** *(GBNF Schema)* | 4B / Q4_K_M | Direct JSON | **`83.29`** | **`98.16`** | **`96.67`** | `1,121.0` | **`4.81`** |
+
+*\*Header Macro-F1: `7.77%` (Zero-shot) เทียบ `84.58%` (SiamDoc-4B) · เวลารวมต่อใบ (median): `13.60 s` (Zero-shot) เทียบ `5.47 s` (SiamDoc-4B unconstrained) / `5.51 s` (GBNF) · ค่า `0.00%` ของ Zero-shot เกิดจากการตั้งชื่อ key เอง (เช่น `invoice_no`, `vendor_name`, `doc_type` ภาษาไทย) ไม่ใช่เพราะอ่านภาพไม่ออก (รอวัด `Zero-shot + GBNF` แยกเพิ่มเติม) · อีก 2 ใบที่ตกของ SiamDoc (`58/60`) คือเบอร์โทร 10 หลักหลุดเข้า `buyer_tax_id` โดย GBNF ของ `llama.cpp` ไม่ได้บังคับ regex `^\d{13}$`*
+
+**สรุป F1 รายฟิลด์ (SiamDoc-4B):** `doc_number` `100.0%` · `currency` `100.0%` · `subtotal` / `grand_total` `98.3%` · `buyer_tax_id` `96.8%` · `vat_amount` `96.7%` · `doc_type` `95.0%` · `seller_tax_id` `88.7%` (ตอบ `null` 11 ใบที่ฟอร์แมตคล้ายเบอร์โทร) · `issue_date` `66.7%` (วัน/เดือนเพี้ยน) · `seller_name` `53.3%` · `buyer_name` `36.7%` (ส่วนใหญ่เพี้ยนสระ/วรรณยุกต์ 1–2 ตัวเมื่อคิดแบบ exact match) · `line_item_f1` (`98.16%`, `1,068/1,088`) คิดแบบ exact match หลัง Hungarian row matching
 
 ## วิธีเริ่มต้นใช้งาน
 

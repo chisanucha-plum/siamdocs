@@ -44,14 +44,18 @@ Trained on **NVIDIA L4 (22 GB)** in `bf16`, `max_pixels=802816`, LoRA `r=16` (`3
 
 ## Benchmark Results
 
-> Run the [Eval Colab notebook](https://colab.research.google.com/github/chisanucha-plum/siamdocs/blob/main/notebooks/eval_siamdoc_colab.ipynb) (or `scripts/eval.py` on RTX 5060) to populate these rows.
+> Measured via `llama.cpp` (`-c 4096 -ngl -1 --flash-attn on -ctk q8_0 -ctv q8_0`) on **NVIDIA L4 (22 GB)** using 60 held-out synthetic docs from Netra's `validation` split (`val.jsonl`). Target **RTX 5060 (8 GB)** latency/VRAM and **Muse Glimmer 1.5 (30B)** CoT rows are pending.
 
 | Model | Params / Quant | Mode | Micro-F1 (%) ↑ | Line-Item F1 (%) ↑ | Strict JSON (%) ↑ | Median TTFT (ms) ↓ | Peak VRAM (GB) ↓ |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | **Muse Glimmer 1.5** *(Teacher)* | 30B / — | CoT + JSON | — | — | — | — | — |
-| **Qwen3-VL-4B** *(Zero-shot)* | 4B / Q4_K_M | Direct JSON | — | — | — | — | — |
-| **SiamDoc-4B** *(Unconstrained)* | 4B / Q4_K_M | Direct JSON | — | — | — | — | — |
-| **SiamDoc-4B** *(GBNF Schema)* | 4B / Q4_K_M | Direct JSON | — | — | — | — | — |
+| **Qwen3-VL-4B** *(Zero-shot)*\* | 4B / Q4_K_M | Direct JSON | `8.04` | `0.00` | `0.00` | `1,147.9` | `4.81` |
+| **SiamDoc-4B** *(Unconstrained)* | 4B / Q4_K_M | Direct JSON | **`83.29`** | **`98.16`** | **`96.67`** | **`1,105.1`** | **`4.81`** |
+| **SiamDoc-4B** *(GBNF Schema)* | 4B / Q4_K_M | Direct JSON | **`83.29`** | **`98.16`** | **`96.67`** | `1,121.0` | **`4.81`** |
+
+*\*Header Macro-F1: `7.77%` (Zero-shot) vs `84.58%` (SiamDoc-4B). Median total latency: `13.60 s` (Zero-shot) vs `5.47 s` (SiamDoc-4B unconstrained) / `5.51 s` (GBNF). Zero-shot `0.00%` reflects schema-key mismatches (e.g., `invoice_no`, `vendor_name`, Thai `doc_type`), not complete OCR failure (`Zero-shot + GBNF` pending). Both remaining SiamDoc errors (`58/60`) are 10-digit phone numbers placed in `buyer_tax_id`; `llama.cpp` JSON-Schema-to-GBNF did not enforce `^\d{13}$`.*
+
+**Key findings (SiamDoc-4B per-field F1):** `doc_number` `100.0%` · `currency` `100.0%` · `subtotal` / `grand_total` `98.3%` · `buyer_tax_id` `96.8%` · `vat_amount` `96.7%` · `doc_type` `95.0%` · `seller_tax_id` `88.7%` (11 `null` misses on phone-formatted IDs) · `issue_date` `66.7%` (day/month errors) · `seller_name` `53.3%` · `buyer_name` `36.7%` (mostly 1–2 Thai tone/diacritic confusions under exact match). `line_item_f1` (`98.16%`, `1,068/1,088`) uses exact match per field after Hungarian row matching.
 
 ## Quickstart
 
