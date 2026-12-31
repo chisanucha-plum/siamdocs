@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import inspect
 from pathlib import Path
 from typing import Any
 
@@ -92,6 +93,10 @@ def main() -> None:
     eval_dataset = SiamDocDataset(val_path, mode=data_cfg["mode"]) if val_path.exists() else None
 
     trainer_kwargs = {key: value for key, value in training_cfg.items() if key != "eval_strategy"}
+    # Transformers 5.x removed warmup_ratio; warmup_steps accepts float ratios directly.
+    supported_args = inspect.signature(TrainingArguments.__init__).parameters
+    if "warmup_ratio" in trainer_kwargs and "warmup_ratio" not in supported_args:
+        trainer_kwargs["warmup_steps"] = trainer_kwargs.pop("warmup_ratio")
     eval_strategy = training_cfg["eval_strategy"] if eval_dataset is not None else "no"
     training_args = TrainingArguments(
         **trainer_kwargs,
