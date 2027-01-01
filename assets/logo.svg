@@ -1,13 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="SiamDoc logo">
   <title>SiamDoc</title>
-  <!-- Tile badge: deep teal-slate for contrast on both light and dark GitHub themes -->
-  <rect x="16" y="16" width="224" height="224" rx="52" fill="#0F3D3E"/>
-  <!-- Folded document sheet (centered at x=128) -->
-  <path d="M83 52 H149 L185 88 V192 A12 12 0 0 1 173 204 H83 A12 12 0 0 1 71 192 V64 A12 12 0 0 1 83 52 Z" fill="#F8FAFC"/>
-  <!-- Folded corner accent -->
-  <path d="M149 52 V80 A8 8 0 0 0 157 88 H185 Z" fill="#14B8A6"/>
-  <!-- Code / JSON chevrons flanking a Thai-gold diamond (exact center x=128, y=140) -->
-  <path d="M111 114 L91 140 L111 166" fill="none" stroke="#0F3D3E" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M145 114 L165 140 L145 166" fill="none" stroke="#0F3D3E" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M128 124 L140 140 L128 156 L116 140 Z" fill="#F59E0B"/>
+  <!-- Academic navy tile for crisp contrast on light and dark GitHub themes -->
+  <rect x="16" y="16" width="224" height="224" rx="40" fill="#132A46"/>
+  <!-- Folded document sheet with consistent r=10 outer corners and 10 px fold gap -->
+  <path d="M82 52 H146 V80 A10 10 0 0 0 156 90 H184 V194 A10 10 0 0 1 174 204 H82 A10 10 0 0 1 72 194 V62 A10 10 0 0 1 82 52 Z" fill="#F8FAFC"/>
+  <!-- Exact 45-degree folded corner -->
+  <path d="M156 52 L184 80 H156 Z" fill="#2A7F8E"/>
+  <!-- Clean monoline S monogram centered at x=128 above a distinct ruled baseline -->
+  <path d="M150 112 C139 101 106 102 106 119 C106 135 150 132 150 149 C150 165 117 167 106 155" fill="none" stroke="#132A46" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="98" y1="181" x2="158" y2="181" stroke="#2A7F8E" stroke-width="8" stroke-linecap="round"/>
 </svg>
