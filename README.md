@@ -40,23 +40,60 @@ SiamDoc adapts [`ATH-MaaS/OvisOCR3`](https://huggingface.co/ATH-MaaS/OvisOCR3) t
 | Language model linear attention (18 layers) | 388.00 | 45.5% |
 | Total (24 LM layers) | 852.99 | 100.0% |
 
-Keeping 12 LM layers (three `[linear, linear, linear, full]` blocks) leaves 603.93M parameters with the full vocabulary, or about 398.80M after trimming the vocabulary to ~48K Thai and English tokens while keeping the 100.59M ViT intact.
+Keeping 16 LM layers (four `[linear, linear, linear, full]` blocks) with the trimmed 45,299-token Thai and English vocabulary yields 479.05M parameters; keeping 12 LM layers leaves about 396M parameters (~0.40B) while keeping the 100.59M ViT intact.
 
 ## Results
 
-Evaluated on 100 held-out lines from `iapp/thai_handwriting_dataset` (longest side resized up to at least 1,600 px, NVIDIA L4 22 GB). Lower CER and latency are better; higher exact match is better.
+### `iApp` validation (`n=100`: 20 `BEST 2019` + 80 `Wang`)
 
-| Run | Params | Exact match (%) | Mean CER (%) | Median CER (%) | Median latency (ms) | Peak VRAM (GB) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `ovisocr3_base` | 853M | 0.00 | 96.75 | 51.61 | 1,069.1 | 2.328 |
-| `ovisocr3_th_085b` (Phase 2A, 1 epoch) | 853M | 43.00 | 7.50 | 1.87 | 855.6 | 5.110* |
-| `ovisocr3_th_085b_v2` (Phase 2A-v2) | 853M | pending | pending | pending | pending | pending |
-| `ovisocr3_th_12l_060b` (Phase 2B) | 604M | pending | pending | pending | pending | pending |
-| `ovisocr3_th_12l_040b` (Phase 2C) | ~399M | pending | pending | pending | pending | pending |
+Longest side resized up to at least 1,600 px on an NVIDIA L4 (22 GB). Lower CER and latency are better; higher exact match is better.
+
+| Run | Params | LM / Vocab | Exact match (%) | Mean CER (%) | Median CER (%) | Micro-CER (%) | Latency (ms) | Peak VRAM (GB) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `ovisocr3_base` | 852.99M | 24L / 248K | 0.00 | 96.75 | 51.61 | 87.06 | 1,069.1 | 2.328 |
+| `ovisocr3_th_085b` (Phase 2A) | 852.99M | 24L / 248K | 43.00 | 7.50 | 1.87 | 5.90 | 855.6 | 5.110* |
+| `ovisocr3_th_085b_v2` (Phase 2A-v2) | 852.99M | 24L / 248K | 43.00 | 9.41 | 2.80 | 7.88 | 850.5 | 2.551 |
+| `ovisocr3_th_vocab45k` (Phase 2C, 0-step trim) | 645.09M | 24L / 45K | 44.00 | 8.07 | 2.46 | 6.84 | 794.8 | 3.156 |
+| `ovisocr3_th_16l_vocab45k` (Phase 2B) | 479.05M | 16L / 45K | 39.00 | 7.52 | 2.13 | 5.67 | 554.5 | 1.260 |
+| `ovisocr3_th_12l_vocab45k` (planned) | ~396M | 12L / 45K | pending | pending | pending | pending | pending | pending |
 
 *`ovisocr3_th_085b` VRAM was recorded right after training in the same Colab session. Standalone inference uses about 2.33 GB.
 
-One epoch of full `bf16` fine-tuning cut severe repetition loops (CER > 50%) from 51/100 to 4/100 and took 132.6 minutes on an L4. On the `Wang` subset (n=80 natural sentences), Phase 2A reached 4.12% mean CER and 1.79% median CER. Most remaining errors came from short cursive `BEST 2019` lines (n=20: 20.99% mean CER, 7.47% median CER), so Phase 2A-v2 oversamples `BEST 2019` 2x before pruning. A separate unseen test set of anonymized Thai school handwriting photos is planned for final evaluation.
+Per-source `iApp` mean CER (`BEST 2019` / `Wang`): Phase 2A `20.99%` / `4.12%`, Phase 2A-v2 `23.03%` / `6.01%`, Phase 2C `17.27%` / `5.77%`, Phase 2B `19.12%` / `4.62%`. Severe errors (CER > 50%) dropped from 51/100 (`base`) to 4/100 (`2A` and `2C`) and 2/100 (`2B`). Unexpected CJK leaks dropped from 1 (`2A-v2`) to 0 (`2C` and `2B`).
+
+### Unseen `ThaiOCRBench` handwritten (`n=209`, CC BY-SA 4.0)
+
+`bypkt/thai_handwritten_datasets` was excluded after deduplication showed 10,000/10,000 text overlap with `iApp`.
+
+| Run | Params | Exact match (%) | Capped CER (%) | Median CER (%) | Micro-CER (%) | CJK leaks | Latency (ms) | Peak VRAM (GB) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `ovisocr3_base` | 852.99M | 0.48 | 84.09 | 91.30 | 127.88 | 4 | 1,200.5 | 5.152 |
+| `ovisocr3_th_085b` (2A) | 852.99M | 1.44 | 65.42 | 78.48 | 111.36 | 0 | 694.6 | 3.560 |
+| `ovisocr3_th_085b_v2` (2A-v2) | 852.99M | 2.87 | 62.06 | 71.43 | 106.31 | 1 | 690.2 | 3.560 |
+| `ovisocr3_th_vocab45k` (2C, 0-step trim) | 645.09M | 2.87 | 62.41 | 75.00 | 126.95 | 0 | 701.2 | 3.154 |
+| `ovisocr3_th_16l_vocab45k` (2B) | 479.05M | 0.00 | 84.34 | 90.62 | 210.63 | 0 | 444.4 | 1.258 |
+
+Capped CER clamps per-sample error at 100% so a single looping output does not dominate the mean. Raw uncapped means on this split exceed 195% due to repetition loops on multi-line pages and short numeric items.
+
+### Small Hugging Face models (`iApp` val subset, `n=58`: 20 `BEST 2019` + 38 `Wang`)
+
+| Model | Device | Exact match (%) | Mean CER (%) | Median CER (%) | Latency (ms) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `ovisocr3_th_085b` (2A, 853M) | L4 GPU | 44.83 | 10.22 | 1.87 | 830.1 |
+| `ovisocr3_th_085b_v2` (2A-v2, 853M) | L4 GPU | 43.10 | 11.36 | 3.17 | 801.1 |
+| `openthaigpt/thai-trocr` ONNX (103M, greedy) | CPU | 1.72 | 79.92 | 85.98 | 1,072.2 |
+| `iapp/OpenThai2.2-OCR-Text` `rec.onnx` (~0.6M) | CPU | 0.00 | 81.60 | 93.75 | 11.5 |
+| `imsobluu/thai-line-ocr` `w<=320` (2.2 MB) | CPU | 0.00 | 85.78 | 91.68 | 50.5 |
+| `imsobluu/thai-line-ocr` dynamic (2.2 MB) | CPU | 0.00 | 86.91 | 94.12 | 51.9 |
+
+`thai-trocr` used greedy decoding from `satjawat/thai-trocr-onnx` (resizing wide lines to 384x384) rather than beam search (`num_beams=4`). `OpenThai2.2` and `imsobluu` target printed text rather than handwriting.
+
+### Key findings and next steps
+
+- Zero-shot BPE-closed vocabulary trimming (`248,320` to `45,299` tokens, 0 retraining steps) saved 207.89M parameters (-24.37%), removed all unexpected CJK leaks on both benchmarks, cut `iApp` val latency from 850.5 ms to 794.8 ms, and improved `iApp` val CER from 9.41% to 8.07% (`BEST 2019` 23.03% to 17.27%).
+- Full-page worksheet demo using 4.2 MB of Apache-2.0 ONNX helpers (`det.onnx` 1.78 MB and `rec.onnx` 2.39 MB from `iapp/OpenThai2.2-OCR-Text-20261127`, routing boxes with confidence >= 0.88 as printed text): across 38 kept lines (12 printed, 26 handwritten) on an anonymized Thai student worksheet, `L24` (645M) took 10.08 s (2.46 GB VRAM, 8 exact handwritten sentences) vs 7.63 s (2.15 GB VRAM, 6 exact handwritten sentences) for `L16` (479M).
+- `ovisocr3_th_vocab45k` (645M) is currently the best general checkpoint. `ovisocr3_th_16l_vocab45k` (479M, 73.5 min recovery SFT, kept blocks `[0, 1, 3, 5]`) matches 2A on `iApp` val (7.52% mean, 5.67% micro-CER, 1.26 GB VRAM) but overfits to `iApp` wording and province names on `ThaiOCRBench` and stray worksheet crops.
+- Next steps: train mixed-domain recovery SFT on `L16` (single-line `iApp` 1x, synthetic multi-line pages from `iApp` train, synthetic printed Thai/digits/English, varied prompts) with logit KD from `L24`, then test `12L` (~396M) and measure RTX 5060 (8 GB) latency.
 
 ## Notebooks
 
@@ -65,7 +102,9 @@ One epoch of full `bf16` fine-tuning cut severe repetition loops (CER > 50%) fro
 | [`phase1_ovis_handwriting_baseline.ipynb`](notebooks/phase1_ovis_handwriting_baseline.ipynb) | Parameter audit, text-grouped 90/10 split, baseline CER | [Open](https://colab.research.google.com/github/chisanucha-plum/siamdocs/blob/main/notebooks/phase1_ovis_handwriting_baseline.ipynb) |
 | [`phase2a_train_ovisocr3_th.ipynb`](notebooks/phase2a_train_ovisocr3_th.ipynb) | Full `bf16` SFT of `OvisOCR3` (0.85B, 1 epoch) | [Open](https://colab.research.google.com/github/chisanucha-plum/siamdocs/blob/main/notebooks/phase2a_train_ovisocr3_th.ipynb) |
 | [`phase2a_v2_polish_ovisocr3_th.ipynb`](notebooks/phase2a_v2_polish_ovisocr3_th.ipynb) | Continuation run with 2x `BEST 2019` oversampling | [Open](https://colab.research.google.com/github/chisanucha-plum/siamdocs/blob/main/notebooks/phase2a_v2_polish_ovisocr3_th.ipynb) |
-| [`phase2b_prune_layers_060b.ipynb`](notebooks/phase2b_prune_layers_060b.ipynb) | Block-wise depth pruning (24 to 12 LM layers) and recovery SFT | [Open](https://colab.research.google.com/github/chisanucha-plum/siamdocs/blob/main/notebooks/phase2b_prune_layers_060b.ipynb) |
+| [`phase2c_trim_vocab.ipynb`](notebooks/phase2c_trim_vocab.ipynb) | Safe BPE-closed Thai and English vocab trimming (248K to 45K, 645M) | [Open](https://colab.research.google.com/github/chisanucha-plum/siamdocs/blob/main/notebooks/phase2c_trim_vocab.ipynb) |
+| [`phase2b_prune_layers_060b.ipynb`](notebooks/phase2b_prune_layers_060b.ipynb) | Block-wise depth pruning from 645M to 16L (479M) or 12L (~396M) | [Open](https://colab.research.google.com/github/chisanucha-plum/siamdocs/blob/main/notebooks/phase2b_prune_layers_060b.ipynb) |
+| [`phase3_eval_unseen.ipynb`](notebooks/phase3_eval_unseen.ipynb) | Unseen handwriting evaluation on `ThaiOCRBench` (209 samples) | [Open](https://colab.research.google.com/github/chisanucha-plum/siamdocs/blob/main/notebooks/phase3_eval_unseen.ipynb) |
 
 ## Usage
 
