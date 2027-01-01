@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 340" width="1120" height="340" role="img" aria-label="Figure 3: OvisOCR3 parameter budget and compression targets">
+  <title>Figure 3: OvisOCR3 parameter budget and compression targets</title>
+  <defs>
+    <style>
+      .title { font: 700 17px 'Segoe UI', Inter, Arial, sans-serif; fill: #132A46; }
+      .sub { font: 400 12px 'Segoe UI', Inter, Arial, sans-serif; fill: #475569; }
+      .label { font: 700 12.5px 'Segoe UI', Inter, Arial, sans-serif; fill: #132A46; }
+      .sublabel { font: 400 11px 'Segoe UI', Inter, Arial, sans-serif; fill: #64748B; }
+      .val { font: 700 11.5px Consolas, 'Courier New', monospace; fill: #FFFFFF; }
+      .total { font: 700 12.5px Consolas, 'Courier New', monospace; fill: #132A46; }
+      .axis { font: 400 11px Consolas, 'Courier New', monospace; fill: #64748B; }
+      .legend { font: 500 11.5px 'Segoe UI', Inter, Arial, sans-serif; fill: #334155; }
+    </style>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="1119" height="339" rx="10" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="32" y="38" class="title">Figure 3. Parameter budget breakdown across compression stages</text>
+  <text x="32" y="58" class="sub">Scale: 0 to 900M parameters (0.8 px per 1M). Vision encoder (ViT, 100.59M) stays intact to preserve fine Thai diacritic features.</text>
+  <line x1="32" y1="74" x2="1088" y2="74" stroke="#E2E8F0"/>
+
+  <!-- Gridlines: x0=250, scale=0.80 px/M (900M -> 250 + 720 = 970) -->
+  <line x1="250" y1="96" x2="250" y2="262" stroke="#94A3B8" stroke-width="1"/>
+  <line x1="410" y1="96" x2="410" y2="262" stroke="#E2E8F0" stroke-dasharray="3 3"/>
+  <line x1="570" y1="96" x2="570" y2="262" stroke="#E2E8F0" stroke-dasharray="3 3"/>
+  <line x1="730" y1="96" x2="730" y2="262" stroke="#E2E8F0" stroke-dasharray="3 3"/>
+  <line x1="890" y1="96" x2="890" y2="262" stroke="#E2E8F0" stroke-dasharray="3 3"/>
+  <line x1="970" y1="96" x2="970" y2="262" stroke="#E2E8F0" stroke-dasharray="3 3"/>
+
+  <!-- Row 1: Original OvisOCR3 (852.99M)
+       ViT: 100.59 * 0.8 = 80.5 | Emb: 254.28 * 0.8 = 203.4 | Lin: 388.00 * 0.8 = 310.4 | Full: 110.12 * 0.8 = 88.1 -->
+  <text x="32" y="124" class="label">OvisOCR3 (Phase 1 / 2A)</text>
+  <text x="32" y="140" class="sublabel">24 LM layers, 248K vocab</text>
+  <rect x="250" y="106" width="80.5" height="40" fill="#0F766E"/>
+  <rect x="330.5" y="106" width="203.4" height="40" fill="#B45309"/>
+  <rect x="533.9" y="106" width="310.4" height="40" fill="#132A46"/>
+  <rect x="844.3" y="106" width="88.1" height="40" fill="#2A7F8E"/>
+  <text x="290" y="131" text-anchor="middle" class="val">100.6</text>
+  <text x="432" y="131" text-anchor="middle" class="val">254.3</text>
+  <text x="689" y="131" text-anchor="middle" class="val">388.0</text>
+  <text x="888" y="131" text-anchor="middle" class="val">110.1</text>
+  <text x="944" y="131" class="total">852.99M (100%)</text>
+
+  <!-- Row 2: Phase 2B (603.93M)
+       ViT: 80.5 | Emb: 203.4 | Lin (9L): 194.00 * 0.8 = 155.2 | Full (3L): 55.06 * 0.8 = 44.0 -->
+  <text x="32" y="178" class="label">Phase 2B (Depth pruned)</text>
+  <text x="32" y="194" class="sublabel">12 LM layers, 248K vocab</text>
+  <rect x="250" y="160" width="80.5" height="40" fill="#0F766E"/>
+  <rect x="330.5" y="160" width="203.4" height="40" fill="#B45309"/>
+  <rect x="533.9" y="160" width="155.2" height="40" fill="#132A46"/>
+  <rect x="689.1" y="160" width="44.0" height="40" fill="#2A7F8E"/>
+  <text x="290" y="185" text-anchor="middle" class="val">100.6</text>
+  <text x="432" y="185" text-anchor="middle" class="val">254.3</text>
+  <text x="611" y="185" text-anchor="middle" class="val">194.0</text>
+  <text x="711" y="185" text-anchor="middle" class="val">55.1</text>
+  <text x="745" y="185" class="total">603.93M (-29%)</text>
+
+  <!-- Row 3: Phase 2C (398.80M)
+       ViT: 80.5 | Emb (48K): 49.15 * 0.8 = 39.3 | Lin (9L): 155.2 | Full (3L): 44.0 -->
+  <text x="32" y="232" class="label">Phase 2C (Pruned + trim)</text>
+  <text x="32" y="248" class="sublabel">12 LM layers, ~48K vocab</text>
+  <rect x="250" y="214" width="80.5" height="40" fill="#0F766E"/>
+  <rect x="330.5" y="214" width="39.3" height="40" fill="#B45309"/>
+  <rect x="369.8" y="214" width="155.2" height="40" fill="#132A46"/>
+  <rect x="525.0" y="214" width="44.0" height="40" fill="#2A7F8E"/>
+  <text x="290" y="239" text-anchor="middle" class="val">100.6</text>
+  <text x="350" y="239" text-anchor="middle" class="val">49</text>
+  <text x="447" y="239" text-anchor="middle" class="val">194.0</text>
+  <text x="547" y="239" text-anchor="middle" class="val">55.1</text>
+  <text x="581" y="239" class="total">~398.80M (-53%)</text>
+
+  <!-- X-axis labels -->
+  <text x="250" y="279" text-anchor="middle" class="axis">0M</text>
+  <text x="410" y="279" text-anchor="middle" class="axis">200M</text>
+  <text x="570" y="279" text-anchor="middle" class="axis">400M</text>
+  <text x="730" y="279" text-anchor="middle" class="axis">600M</text>
+  <text x="890" y="279" text-anchor="middle" class="axis">800M</text>
+  <text x="970" y="279" text-anchor="middle" class="axis">900M</text>
+
+  <!-- Legend -->
+  <rect x="250" y="298" width="14" height="14" rx="2" fill="#0F766E"/>
+  <text x="272" y="310" class="legend">Vision encoder (ViT, 12L)</text>
+  <rect x="448" y="298" width="14" height="14" rx="2" fill="#B45309"/>
+  <text x="470" y="310" class="legend">Tied embeddings (hidden = 1,024)</text>
+  <rect x="690" y="298" width="14" height="14" rx="2" fill="#132A46"/>
+  <text x="712" y="310" class="legend">LM linear attention</text>
+  <rect x="852" y="298" width="14" height="14" rx="2" fill="#2A7F8E"/>
+  <text x="874" y="310" class="legend">LM full attention</text>
+</svg>

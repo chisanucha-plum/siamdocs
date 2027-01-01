@@ -20,6 +20,14 @@
 
 SiamDoc นำ [`ATH-MaaS/OvisOCR3`](https://huggingface.co/ATH-MaaS/OvisOCR3) มาเทรนลายมือภาษาไทยบน NVIDIA L4 ใบเดียว ด้วยชุดข้อมูล [`iapp/thai_handwriting_dataset`](https://huggingface.co/datasets/iapp/thai_handwriting_dataset) (13,550 บรรทัด แบ่ง 90/10 โดยไม่ให้ประโยคซ้ำข้าม split, Apache-2.0) เป้าหมายคือโมเดลขนาดประมาณ 0.40B ที่รันออฟไลน์บนการ์ดจอทั่วไปอย่าง RTX 5060 (8 GB VRAM) ส่วนโค้ดรุ่นแรกสำหรับสกัดใบกำกับภาษี (`Qwen3-VL-4B` QLoRA บน Netra) เก็บไว้ที่ git tag [`v1-netra-invoice`](https://github.com/chisanucha-plum/siamdocs/releases/tag/v1-netra-invoice)
 
+## แผนภาพ
+
+![แผนภาพการเตรียมข้อมูลและแบ่ง split](docs/fig1_data_pipeline.svg)
+
+![แผนภาพขั้นตอนการเทรนและบีบอัดโมเดล](docs/fig2_training_pipeline.svg)
+
+![สัดส่วนพารามิเตอร์แต่ละส่วน](docs/fig3_model_architecture.svg)
+
 ## โครงสร้างพารามิเตอร์
 
 `ATH-MaaS/OvisOCR3` มีพารามิเตอร์จริง 852.99M ตัว โดย tied token embeddings (`vocab_size=248,320`, `hidden_size=1,024`) กินพื้นที่เกือบหนึ่งในสามของทั้งโมเดล ดังนั้นหากตัดแค่ชั้น LM จะยังไม่ลงถึง 0.40B ต้องตัดคำศัพท์ที่ไม่ได้ใช้ร่วมด้วย
@@ -74,6 +82,7 @@ python scripts/push_hub.py --folder outputs/ovisocr3_th_085b \
 
 ```text
 assets/logo.svg      โลโก้โปรเจกต์
+docs/                แผนภาพงานวิจัย (SVG)
 notebooks/           Colab notebooks สำหรับ audit เทรน และตัดชั้นโมเดล
 src/siamdoc/io.py    ฟังก์ชันอ่านเขียน JSONL และแฮชรหัสนักเรียน
 scripts/push_hub.py  ตรวจไฟล์และอัปโหลดขึ้น Hugging Face Hub

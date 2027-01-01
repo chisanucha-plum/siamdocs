@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 430" width="1120" height="430" role="img" aria-label="Figure 1: Data preparation and leak-free split pipeline">
+  <title>Figure 1: Data preparation and leak-free split pipeline</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#132A46"/>
+    </marker>
+    <marker id="arrowTeal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 Z" fill="#2A7F8E"/>
+    </marker>
+    <style>
+      .title { font: 700 17px 'Segoe UI', Inter, Arial, sans-serif; fill: #132A46; }
+      .sub { font: 400 12px 'Segoe UI', Inter, Arial, sans-serif; fill: #475569; }
+      .h { font: 700 13px 'Segoe UI', Inter, Arial, sans-serif; fill: #132A46; }
+      .hLight { font: 700 13px 'Segoe UI', Inter, Arial, sans-serif; fill: #FFFFFF; }
+      .b { font: 400 11.5px 'Segoe UI', Inter, Arial, sans-serif; fill: #334155; }
+      .bLight { font: 400 11.5px 'Segoe UI', Inter, Arial, sans-serif; fill: #E2E8F0; }
+      .tag { font: 600 10.5px 'Segoe UI', Inter, Arial, sans-serif; fill: #2A7F8E; }
+      .mono { font: 600 11px Consolas, 'Courier New', monospace; fill: #132A46; }
+    </style>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="1119" height="429" rx="10" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="32" y="38" class="title">Figure 1. Data preparation and text-grouped split pipeline</text>
+  <text x="32" y="58" class="sub">Zero duplicate sentences across splits, gentle classroom-photo augmentation on train only, and held-out anonymized test data.</text>
+  <line x1="32" y1="74" x2="1088" y2="74" stroke="#E2E8F0"/>
+
+  <!-- Column 1: Raw source -->
+  <rect x="32" y="128" width="206" height="118" rx="8" fill="#132A46"/>
+  <text x="44" y="156" class="hLight" style="font-size: 11.5px">iapp/thai_handwriting_dataset</text>
+  <text x="44" y="178" class="bLight">13,550 single handwritten lines</text>
+  <text x="44" y="198" class="bLight">Sources: BEST 2019 + Wang</text>
+  <text x="44" y="218" class="bLight">License: Apache-2.0 (9.1 GB)</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="238" y1="187" x2="278" y2="187" stroke="#132A46" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Column 2: Grouped Split -->
+  <rect x="282" y="120" width="218" height="134" rx="8" fill="#F8FAFC" stroke="#132A46" stroke-width="1.6"/>
+  <text x="298" y="148" class="h">NFC normalize &amp; group split</text>
+  <text x="298" y="170" class="b">Key: unicodedata.normalize("NFC")</text>
+  <text x="298" y="190" class="b">Shuffled with seed = 42</text>
+  <text x="298" y="212" class="mono">train: 12,194 | val: 1,356</text>
+  <text x="298" y="232" class="tag">Saved to iapp_split.json</text>
+
+  <!-- Branch up: Train -->
+  <path d="M500 162 H534 V136 H564" fill="none" stroke="#132A46" stroke-width="2" marker-end="url(#arrow)"/>
+  <!-- Branch down: Val -->
+  <path d="M500 212 H534 V246 H564" fill="none" stroke="#2A7F8E" stroke-width="2" marker-end="url(#arrowTeal)"/>
+
+  <!-- Train box -->
+  <rect x="568" y="92" width="252" height="106" rx="8" fill="#F8FAFC" stroke="#132A46" stroke-width="1.5"/>
+  <text x="584" y="118" class="h">Training branch (Phase 2A / 2A-v2)</text>
+  <text x="584" y="139" class="b">1. BEST 2019 x2 oversampling (v2)</text>
+  <text x="584" y="157" class="b">2. Upscale &gt;= 1,600 px (cap 1.2M px)</text>
+  <text x="584" y="175" class="b">3. Augment: light +/-15%, tilt +/-2 deg, blur</text>
+
+  <!-- Val box -->
+  <rect x="568" y="214" width="252" height="82" rx="8" fill="#F0F9FA" stroke="#2A7F8E" stroke-width="1.5"/>
+  <text x="584" y="240" class="h">Validation branch (no augment)</text>
+  <text x="584" y="261" class="b">100-line fixed subset (seed = 42)</text>
+  <text x="584" y="279" class="b">80 Wang + 20 BEST 2019, &gt;= 1,600 px</text>
+
+  <!-- Arrows to right column -->
+  <line x1="820" y1="145" x2="862" y2="145" stroke="#132A46" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="820" y1="255" x2="862" y2="255" stroke="#2A7F8E" stroke-width="2" marker-end="url(#arrowTeal)"/>
+
+  <!-- Output 1: Assistant-only masking -->
+  <rect x="866" y="92" width="222" height="106" rx="8" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.4"/>
+  <text x="882" y="118" class="h">Assistant-only loss masking</text>
+  <text x="882" y="139" class="b">Prompt + image tokens = -100</text>
+  <text x="882" y="157" class="b">Target Thai text + EOS = supervised</text>
+  <text x="882" y="175" class="mono">batch=1, grad_accum=8, bf16</text>
+
+  <!-- Output 2: Metrics -->
+  <rect x="866" y="214" width="222" height="82" rx="8" fill="#F0F9FA" stroke="#2A7F8E" stroke-width="1.5"/>
+  <text x="882" y="240" class="h">Metrics reported per source</text>
+  <text x="882" y="261" class="b">Mean / Median CER, Exact Match</text>
+  <text x="882" y="279" class="b">Loop count (CER &gt; 50%), VRAM</text>
+
+  <!-- Planned Unseen School Test Set (dashed PDPA lane) -->
+  <rect x="32" y="328" width="1056" height="72" rx="8" fill="#F8FAFC" stroke="#64748B" stroke-width="1.4" stroke-dasharray="6 5"/>
+  <text x="52" y="355" class="h">Planned held-out evaluation: real Thai student handwriting (unseen, never used for training)</text>
+  <text x="52" y="378" class="b">Local PDPA workflow: crop out names, student IDs, and signatures before storage. Hash any ID with anonymize_student_id(). Do not publish raw images.</text>
+  <line x1="977" y1="328" x2="977" y2="300" stroke="#64748B" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arrowTeal)"/>
+</svg>

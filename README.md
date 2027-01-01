@@ -20,6 +20,14 @@
 
 SiamDoc adapts [`ATH-MaaS/OvisOCR3`](https://huggingface.co/ATH-MaaS/OvisOCR3) to Thai handwriting on a single NVIDIA L4 GPU using [`iapp/thai_handwriting_dataset`](https://huggingface.co/datasets/iapp/thai_handwriting_dataset) (13,550 lines, text-grouped 90/10 split, Apache-2.0). The target is a compact ~0.40B model for offline inference on consumer GPUs such as an RTX 5060 (8 GB VRAM). Earlier invoice extraction code (`Qwen3-VL-4B` QLoRA on Netra) is kept at git tag [`v1-netra-invoice`](https://github.com/chisanucha-plum/siamdocs/releases/tag/v1-netra-invoice).
 
+## Figures
+
+![Data preparation and split pipeline](docs/fig1_data_pipeline.svg)
+
+![Phased training and compression workflow](docs/fig2_training_pipeline.svg)
+
+![Parameter budget breakdown](docs/fig3_model_architecture.svg)
+
 ## Parameter audit
 
 `ATH-MaaS/OvisOCR3` has 852.99M unique parameters. Tied token embeddings (`vocab_size=248,320`, `hidden_size=1,024`) account for nearly a third of the model, so depth pruning alone does not reach 0.40B without trimming unused tokens.
@@ -74,6 +82,7 @@ python scripts/push_hub.py --folder outputs/ovisocr3_th_085b \
 
 ```text
 assets/logo.svg      Project mark
+docs/                Research figures (SVG)
 notebooks/           Colab notebooks for audit, training, and pruning
 src/siamdoc/io.py    JSONL helpers and student ID hashing
 scripts/push_hub.py  Artifact check and Hugging Face upload CLI
