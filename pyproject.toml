@@ -4,31 +4,21 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "siamdoc"
-version = "0.1.0"
-description = "Dual-task Thai document extraction and coding-assignment grading via VLM distillation"
+version = "0.2.0"
+description = "Compact Thai handwriting recognition via pruning and fine-tuning OvisOCR3 (Apache-2.0)"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.10"
-dependencies = [
-    "jsonschema>=4.20",
-    "pyyaml>=6.0",
-    "pillow>=10.0",
-    "scipy>=1.11",
-    "scikit-learn>=1.3",
-]
+dependencies = ["pillow>=10.0"]
 
 [project.optional-dependencies]
-distill = ["openai>=1.40", "imagehash>=4.3", "pypdf>=4.0"]
 train = [
     "torch>=2.4",
-    "transformers>=4.49",
-    "peft>=0.13",
-    "bitsandbytes>=0.44",
-    "accelerate>=1.0",
+    "transformers>=5.27",
     "datasets>=3.0",
-    "qwen-vl-utils>=0.0.8",
+    "accelerate>=1.0",
+    "bitsandbytes>=0.44",
 ]
-eval = ["openai>=1.40", "pythainlp>=5.0", "nvidia-ml-py>=12.535"]
 hub = ["huggingface-hub>=0.26"]
 dev = ["pytest>=8.0", "ruff>=0.6"]
 

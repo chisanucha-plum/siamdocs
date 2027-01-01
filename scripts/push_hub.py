@@ -61,7 +61,7 @@ def main() -> None:
     parser.add_argument("--folder", type=Path, required=True)
     parser.add_argument("--repo-id", required=True)
     parser.add_argument("--artifact-type", choices=("adapter", "merged", "gguf"), required=True)
-    parser.add_argument("--base-model", default="Qwen/Qwen3-VL-4B-Instruct")
+    parser.add_argument("--base-model", default="ATH-MaaS/OvisOCR3")
     parser.add_argument("--card-template", type=Path, default=DEFAULT_CARD_TEMPLATE)
     parser.add_argument("--private", action="store_true")
     parser.add_argument("--overwrite-card", action="store_true")
