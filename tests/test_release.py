@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from scripts.push_hub import render_model_card, validate_release_dir
+from siamdoc.io import anonymize_student_id
 
 
 def test_validate_release_artifacts_and_secret_block(tmp_path: Path):
@@ -29,3 +30,11 @@ def test_render_model_card():
     )
     assert "__REPO_ID__" not in card and "__BASE_MODEL__" not in card
     assert "chisanucha-plum/siamdoc-ovisocr3-th" in card
+
+
+def test_anonymize_student_id_is_deterministic_and_strips_whitespace():
+    first = anonymize_student_id(" 66010001 ")
+    second = anonymize_student_id("66010001")
+    assert first == second
+    assert first.startswith("stu_") and len(first) == 16
+    assert "66010001" not in first

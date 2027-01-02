@@ -1,9 +1,4 @@
-"""Validate and upload SiamDoc artifacts (adapter / merged / gguf) to Hugging Face Hub.
-
-Refs:
-  - Model Cards spec: https://huggingface.co/docs/hub/model-cards
-  - Upload guide: https://huggingface.co/docs/huggingface_hub/guides/upload
-"""
+"""Validate and upload SiamDoc artifacts to Hugging Face Hub."""
 
 from __future__ import annotations
 
@@ -80,13 +75,13 @@ def main() -> None:
     if should_write_card:
         card_text = render_model_card(args.card_template, args.repo_id, args.base_model)
         if args.dry_run:
-            print(f"[dry-run] Would write model card -> {readme_path} ({len(card_text)} chars)")
+            print(f"[dry-run] Would write model card to {readme_path} ({len(card_text)} chars)")
         else:
             readme_path.write_text(card_text, encoding="utf-8")
 
     if args.dry_run:
         print(
-            f"[dry-run] Validated {args.folder} ({args.artifact_type}) -> "
+            f"[dry-run] Validated {args.folder} ({args.artifact_type}) for "
             f"{args.repo_id} (private={args.private})"
         )
         return

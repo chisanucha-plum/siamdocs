@@ -18,7 +18,7 @@
   <b>English</b> · <a href="README.th.md">ภาษาไทย</a>
 </p>
 
-SiamDoc adapts [`ATH-MaaS/OvisOCR3`](https://huggingface.co/ATH-MaaS/OvisOCR3) (852.99M) to Thai handwriting on one NVIDIA L4 GPU using [`iapp/thai_handwriting_dataset`](https://huggingface.co/datasets/iapp/thai_handwriting_dataset) (12,194 train / 100 val lines, text-grouped 90/10 split). Compression combines BPE-closed Thai/English vocabulary pruning (248K to 45K tokens) with ShortGPT block-wise depth pruning (24 to 16 LM layers, keeping the 100.59M ViT intact). Earlier invoice extraction work is archived at tag [`v1-netra-invoice`](https://github.com/chisanucha-plum/siamdocs/releases/tag/v1-netra-invoice).
+SiamDoc adapts [`ATH-MaaS/OvisOCR3`](https://huggingface.co/ATH-MaaS/OvisOCR3) (852.99M) to Thai handwriting on one NVIDIA L4 GPU using [`iapp/thai_handwriting_dataset`](https://huggingface.co/datasets/iapp/thai_handwriting_dataset) (12,194 training lines and 100 validation lines from a text-grouped 90/10 split). Compression combines BPE-closed Thai and English vocabulary pruning (248K to 45K tokens) with ShortGPT block-wise depth pruning (24 to 16 LM layers, keeping the 100.59M ViT intact). Earlier invoice extraction work is archived at tag [`v1-netra-invoice`](https://github.com/chisanucha-plum/siamdocs/releases/tag/v1-netra-invoice).
 
 ## Architecture and tradeoff
 
@@ -26,7 +26,7 @@ SiamDoc adapts [`ATH-MaaS/OvisOCR3`](https://huggingface.co/ATH-MaaS/OvisOCR3) (
 
 ![Thai handwriting accuracy vs speed scatter plot](docs/tradeoff-scatter.png)
 
-*Scatter plot compares models on the same 58-line `iApp` validation subset (20 `BEST 2019` + 38 `Wang`). `thai-trocr` uses greedy ONNX (`satjawat/thai-trocr-onnx`); `OpenThai2.2 rec` targets printed text.*
+*Scatter plot compares models on the same 58-line `iApp` validation subset (20 `BEST 2019` and 38 `Wang`). `thai-trocr` uses greedy ONNX (`satjawat/thai-trocr-onnx`). `OpenThai2.2 rec` targets printed text.*
 
 ## Results
 
@@ -40,7 +40,7 @@ SiamDoc adapts [`ATH-MaaS/OvisOCR3`](https://huggingface.co/ATH-MaaS/OvisOCR3) (
 | `ovisocr3_th_vocab45k` (2C, 0-step) | 645M | 24L / 45K | 44.00 | 8.07 | 2.46 | 6.84 | 794.8 | 3.16 |
 | `ovisocr3_th_16l_vocab45k` (2B) | 479M | 16L / 45K | 39.00 | 7.52 | 2.13 | 5.67 | 554.5 | 1.26 |
 
-*Measured right after training; standalone inference uses ~2.33 GB. `12L` (~396M) is planned next.
+*Measured right after training. Standalone inference uses about 2.33 GB. `12L` (~396M) is planned next.
 
 ### Unseen `ThaiOCRBench` handwritten (`n=209`, CC BY-SA 4.0)
 
@@ -56,10 +56,10 @@ SiamDoc adapts [`ATH-MaaS/OvisOCR3`](https://huggingface.co/ATH-MaaS/OvisOCR3) (
 
 ### Summary
 
-- **Best general checkpoint:** `0.65B` (`ovisocr3_th_vocab45k`) cuts 207.89M parameters (-24.4%) with zero retraining, removes all CJK leaks, improves `iApp` val CER (9.41% to 8.07%), and keeps unseen `ThaiOCRBench` quality.
-- **Fastest compact checkpoint:** `0.48B` (`ovisocr3_th_16l_vocab45k`, kept blocks `[0, 1, 3, 5]`) runs in 555 ms using 1.26 GB VRAM with 7.52% `iApp` val CER (5.67% micro-CER), but overfits to `iApp` vocabulary on `ThaiOCRBench`.
-- **Full-page demo:** Adding 4.2 MB of Apache-2.0 ONNX helpers (`det.onnx` + `rec.onnx` from `iapp/OpenThai2.2-OCR-Text-20261127`, confidence threshold 0.88) transcribed 38 mixed lines on an anonymized student worksheet in 10.08 s (`0.65B`, 8 exact handwritten lines) and 7.63 s (`0.48B`, 6 exact lines).
-- **Next:** Mixed-domain recovery SFT on `0.48B` with logit KD from `0.65B`, `12L` (~396M) pruning, and RTX 5060 (8 GB) benchmarks.
+- `ovisocr3_th_vocab45k` (0.65B) is the best general checkpoint. It removes 207.89M parameters (-24.4%) with zero retraining, drops CJK leaks to 0, improves `iApp` val CER from 9.41% to 8.07%, and keeps unseen `ThaiOCRBench` quality.
+- `ovisocr3_th_16l_vocab45k` (0.48B, kept blocks `[0, 1, 3, 5]`) is the fastest compact checkpoint. It runs in 555 ms using 1.26 GB VRAM with 7.52% `iApp` val CER (5.67% micro-CER), but overfits to `iApp` vocabulary on `ThaiOCRBench`.
+- Adding 4.2 MB of Apache-2.0 ONNX helpers (`det.onnx` and `rec.onnx` from `iapp/OpenThai2.2-OCR-Text-20261127`, confidence threshold 0.88) transcribed 38 mixed lines on an anonymized student worksheet in 10.08 s with `0.65B` (8 exact handwritten lines) and 7.63 s with `0.48B` (6 exact lines).
+- Next work will run mixed-domain recovery SFT on `0.48B` with logit KD from `0.65B`, test `12L` (~396M) pruning, and benchmark on RTX 5060 (8 GB).
 
 ## Notebooks
 
@@ -81,4 +81,4 @@ python scripts/push_hub.py --folder outputs/ovisocr3_th_vocab45k \
   --repo-id chisanucha-plum/siamdoc-ovisocr3-th --artifact-type merged --dry-run
 ```
 
-Do not commit raw student work; crop names/IDs locally and hash identifiers with `siamdoc.io.anonymize_student_id()`. Code, `ATH-MaaS/OvisOCR3`, `iapp/thai_handwriting_dataset`, and the `OpenThai2.2` ONNX helpers are licensed under Apache-2.0. See [LICENSE](LICENSE).
+Do not commit raw student work. Crop names and IDs locally, then hash identifiers with `siamdoc.io.anonymize_student_id()`. Code, `ATH-MaaS/OvisOCR3`, `iapp/thai_handwriting_dataset`, and the `OpenThai2.2` ONNX helpers use Apache-2.0. See [LICENSE](LICENSE).

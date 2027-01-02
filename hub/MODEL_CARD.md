@@ -17,10 +17,9 @@ tags:
 
 # __REPO_ID__
 
-Compact Thai handwriting recognition model fine-tuned (and optionally pruned) from `__BASE_MODEL__` (`Apache-2.0`) on [`iapp/thai_handwriting_dataset`](https://huggingface.co/datasets/iapp/thai_handwriting_dataset) (`Apache-2.0`).
+SiamDoc adapts `__BASE_MODEL__` (Apache-2.0) for Thai handwriting recognition on [`iapp/thai_handwriting_dataset`](https://huggingface.co/datasets/iapp/thai_handwriting_dataset) (Apache-2.0).
 
-- **Code & Notebooks:** [github.com/chisanucha-plum/siamdocs](https://github.com/chisanucha-plum/siamdocs)
-- **Target Hardware:** Single Colab L4 for training; consumer GPUs (e.g., RTX 5060 8 GB) for offline inference
+Source notebooks and release scripts live at [github.com/chisanucha-plum/siamdocs](https://github.com/chisanucha-plum/siamdocs). Training and evaluation ran on one NVIDIA L4 GPU.
 
 ## Usage
 
@@ -55,18 +54,33 @@ output_ids = model.generate(**inputs, max_new_tokens=256, do_sample=False)
 print(processor.decode(output_ids[0, inputs["input_ids"].shape[1]:], skip_special_tokens=True))
 ```
 
-## Benchmark Results (`iApp val`, 100 lines)
+## Benchmark results
 
-| Model | Params | Exact Match ↑ | Mean CER (%) ↓ | Median CER (%) ↓ | Median Latency (ms) ↓ | Peak VRAM (GB) ↓ |
+### `iApp` validation (`n=100`, NVIDIA L4)
+
+| Model | Params | Exact (%) | Mean CER (%) | Median (%) | Latency (ms) | Peak VRAM (GB) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `ovisocr3_base` | `0.85B` | `0.00%` | `96.75` | `51.61` | `1,069.1` | `2.328` |
-| `ovisocr3_th_085b` *(Phase 2A)* | `0.85B` | `43.00%` | `7.50` | `1.87` | `855.6` | `5.110`\* |
-| `__REPO_ID__` | — | — | — | — | — | — |
+| `ovisocr3_base` | 853M | 0.00 | 96.75 | 51.61 | 1,069.1 | 2.33 |
+| `ovisocr3_th_085b` (2A) | 853M | 43.00 | 7.50 | 1.87 | 855.6 | 5.11* |
+| `ovisocr3_th_085b_v2` (2A-v2) | 853M | 43.00 | 9.41 | 2.80 | 850.5 | 2.55 |
+| `ovisocr3_th_vocab45k` (2C, 0-step) | 645M | 44.00 | 8.07 | 2.46 | 794.8 | 3.16 |
+| `ovisocr3_th_16l_vocab45k` (2B) | 479M | 39.00 | 7.52 | 2.13 | 554.5 | 1.26 |
 
-*\*Measured immediately after training; fresh-load inference uses `~2.33 GB`.*
+*Measured right after training. Standalone inference uses about 2.33 GB.
 
-## Limitations & Privacy (PDPA)
+### Unseen `ThaiOCRBench` handwritten (`n=209`, CC BY-SA 4.0)
 
-- Current Phase 2A checkpoint was trained on single handwritten lines from `iapp/thai_handwriting_dataset` (1 epoch); cursive short phrases (`BEST 2019`: `20.99%` Mean CER) lag behind long natural sentences (`Wang`: `4.12%` Mean CER).
-- Real-world full-page school worksheets require line cropping and unseen evaluation. Always verify output before grading or official record-keeping.
-- No raw student photos or personal identifiers are included in this release.
+| Model | Params | Exact (%) | Capped CER (%) | Median (%) | CJK leaks | Latency (ms) | Peak VRAM (GB) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `ovisocr3_base` | 853M | 0.48 | 84.09 | 91.30 | 4 | 1,200.5 | 5.15 |
+| `ovisocr3_th_085b` (2A) | 853M | 1.44 | 65.42 | 78.48 | 0 | 694.6 | 3.56 |
+| `ovisocr3_th_085b_v2` (2A-v2) | 853M | 2.87 | 62.06 | 71.43 | 1 | 690.2 | 3.56 |
+| `ovisocr3_th_vocab45k` (2C, 0-step) | 645M | 2.87 | 62.41 | 75.00 | 0 | 701.2 | 3.15 |
+| `ovisocr3_th_16l_vocab45k` (2B) | 479M | 0.00 | 84.34 | 90.62 | 0 | 444.4 | 1.26 |
+
+## Limitations and privacy
+
+- All checkpoints are trained on single handwritten lines from `iapp/thai_handwriting_dataset`. Full pages need a line detector before inference.
+- `ovisocr3_th_16l_vocab45k` (479M) is fast on in-domain lines but overfits to `iApp` vocabulary on `ThaiOCRBench`. Use `ovisocr3_th_vocab45k` (645M) for unseen layouts.
+- Verify OCR output before grading or official record-keeping.
+- This release contains no raw student photos or personal identifiers.

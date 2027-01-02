@@ -6,7 +6,7 @@
 \usepackage{hyperref}
 \usepackage{amsmath}
 
-\title{SiamDoc: Compact Thai Handwriting Recognition via Layer Pruning and Vocabulary Trimming on OvisOCR3}
+\title{SiamDoc: Compact Thai Handwriting Recognition via Vocabulary Trimming and Depth Pruning on OvisOCR3}
 \author{SiamDoc Contributors}
 \date{2027}
 
@@ -14,32 +14,50 @@
 \maketitle
 
 \begin{abstract}
-We adapt \texttt{ATH-MaaS/OvisOCR3} (852.99M parameters, Apache-2.0) to Thai handwriting recognition on a single NVIDIA L4 GPU using \texttt{iapp/thai\_handwriting\_dataset} (13,550 lines, text-grouped 90/10 split). One epoch of full \texttt{bf16} supervised fine-tuning reduces Mean CER on 100 held-out lines from 96.75\% (51/100 repetition loops) to 7.50\% (Median CER 1.87\%, 43.00\% exact match, 855.6\,ms median latency). A parameter audit reveals that tied token embeddings (\texttt{vocab\_size=248,320}) consume 254.28M parameters (29.8\%), motivating a two-stage compression plan combining hybrid block pruning (24 to 12 LM layers, 603.93M) and vocabulary trimming (~48K tokens, ~398.80M).
+We adapt \texttt{ATH-MaaS/OvisOCR3} (852.99M parameters, Apache-2.0) to Thai handwriting recognition on one NVIDIA L4 GPU using \texttt{iapp/thai\_handwriting\_dataset} (13,550 total lines; text-grouped 90/10 split giving 12,194 training lines and a 100-line validation subset). Full \texttt{bf16} supervised fine-tuning reduces Mean CER on the 100 held-out lines from 96.75\% to 7.50\% (1.87\% Median CER, 43.00\% exact match). A parameter audit shows tied token embeddings (\texttt{vocab\_size=248,320}) take 254.28M parameters (29.8\%). Zero-shot BPE-closed Thai and English vocabulary trimming cuts the vocabulary to 45,299 tokens (645.09M parameters, -24.4\%), removes all CJK leaks, lowers \texttt{iApp} Mean CER from 9.41\% to 8.07\%, and preserves unseen \texttt{ThaiOCRBench} accuracy (62.41\% Capped CER). Subsequent ShortGPT block-wise pruning from 24 to 16 LM layers (479.05M parameters, -43.8\%) reaches 7.52\% Mean CER, 5.67\% Micro-CER, 554.5\,ms latency, and 1.26\,GB VRAM on \texttt{iApp}, while revealing domain overfitting on \texttt{ThaiOCRBench} (84.34\% Capped CER).
 \end{abstract}
 
 \section{Parameter Audit}
-On \texttt{ATH-MaaS/OvisOCR3} (852.99M unique parameters): vision encoder 100.59M (11.8\%), tied embeddings 254.28M (29.8\%), 6 full-attention LM layers 110.12M (12.9\%), and 18 linear-attention LM layers 388.00M (45.5\%).
+\texttt{ATH-MaaS/OvisOCR3} contains 852.99M unique parameters: 100.59M in the vision encoder (11.8\%), 254.28M in tied embeddings (29.8\%), 110.12M in 6 full-attention LM layers (12.9\%), and 388.00M in 18 linear-attention LM layers (45.5\%).
 
 \section{Experimental Results}
 \begin{table*}[t]
 \centering
-\caption{Thai handwriting results on 100 held-out lines from \texttt{iapp/thai\_handwriting\_dataset} (long side $\ge$ 1,600\,px, NVIDIA L4 22\,GB).}
-\label{tab:handwriting}
-\begin{tabular}{lrrrrrr}
+\caption{In-domain results on 100 held-out lines from \texttt{iapp/thai\_handwriting\_dataset} (long side $\ge$ 1,600\,px, NVIDIA L4 22\,GB).}
+\label{tab:iapp}
+\begin{tabular}{lrrrrrrr}
 \toprule
-Model & Params & Exact Match (\%) $\uparrow$ & Mean CER (\%) $\downarrow$ & Median CER (\%) $\downarrow$ & Latency (ms) $\downarrow$ & VRAM (GB) $\downarrow$ \\
+Model & Params & Exact (\%) & Mean CER (\%) & Median (\%) & Micro (\%) & Latency (ms) & VRAM (GB) \\
 \midrule
-\texttt{ovisocr3\_base} & 853M & 0.00 & 96.75 & 51.61 & 1069.1 & 2.33 \\
-\texttt{ovisocr3\_th\_085b} (Phase 2A) & 853M & 43.00 & 7.50 & 1.87 & 855.6 & 5.11$^*$ \\
-\texttt{ovisocr3\_th\_085b\_v2} (Phase 2A-v2) & 853M & -- & -- & -- & -- & -- \\
-\texttt{ovisocr3\_th\_12l\_060b} (Phase 2B) & 604M & -- & -- & -- & -- & -- \\
-\texttt{ovisocr3\_th\_12l\_040b} (Phase 2C) & 399M & -- & -- & -- & -- & -- \\
+\texttt{ovisocr3\_base} & 853M & 0.00 & 96.75 & 51.61 & 87.06 & 1069.1 & 2.33 \\
+\texttt{ovisocr3\_th\_085b} (2A) & 853M & 43.00 & 7.50 & 1.87 & 5.90 & 855.6 & 5.11$^*$ \\
+\texttt{ovisocr3\_th\_085b\_v2} (2A-v2) & 853M & 43.00 & 9.41 & 2.80 & 7.88 & 850.5 & 2.55 \\
+\texttt{ovisocr3\_th\_vocab45k} (2C, 0-step) & 645M & 44.00 & 8.07 & 2.46 & 6.84 & 794.8 & 3.16 \\
+\texttt{ovisocr3\_th\_16l\_vocab45k} (2B) & 479M & 39.00 & 7.52 & 2.13 & 5.67 & 554.5 & 1.26 \\
 \bottomrule
 \end{tabular}
 \end{table*}
-$^*$Measured immediately after training in the same session; fresh-load inference uses ${\sim}2.33$\,GB.
+
+\begin{table*}[t]
+\centering
+\caption{Unseen evaluation on \texttt{ThaiOCRBench} handwritten samples ($n=209$, CC BY-SA 4.0, NVIDIA L4). Capped CER clamps per-sample error at 100\%.}
+\label{tab:unseen}
+\begin{tabular}{lrrrrrr}
+\toprule
+Model & Params & Exact (\%) & Capped CER (\%) & Median (\%) & CJK Leaks & Latency (ms) \\
+\midrule
+\texttt{ovisocr3\_base} & 853M & 0.48 & 84.09 & 91.30 & 4 & 1200.5 \\
+\texttt{ovisocr3\_th\_085b} (2A) & 853M & 1.44 & 65.42 & 78.48 & 0 & 694.6 \\
+\texttt{ovisocr3\_th\_085b\_v2} (2A-v2) & 853M & 2.87 & 62.06 & 71.43 & 1 & 690.2 \\
+\texttt{ovisocr3\_th\_vocab45k} (2C, 0-step) & 645M & 2.87 & 62.41 & 75.00 & 0 & 701.2 \\
+\texttt{ovisocr3\_th\_16l\_vocab45k} (2B) & 479M & 0.00 & 84.34 & 90.62 & 0 & 444.4 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+$^*$Measured immediately after training in the same session. Standalone inference uses ${\sim}2.33$\,GB.
 
 \section{Error Analysis and Next Steps}
-Splitting the 100 held-out lines by source reveals strong performance on \texttt{Wang} natural sentences ($n=80$: 4.12\% Mean CER, 1.79\% Median CER) versus short cursive \texttt{BEST 2019} lines ($n=20$: 20.99\% Mean CER, 7.47\% Median CER). Phase 2A-v2 oversamples \texttt{BEST 2019} ($2\times$) before block-wise depth pruning (Phase 2B), Thai+English vocabulary trimming (Phase 2C), and unseen real-world school handwriting evaluation (PDPA-anonymized).
+Zero-shot vocabulary trimming (Phase 2C) removes 207.89M unused embedding parameters without retraining, drops \texttt{BEST 2019} Mean CER from 23.03\% to 17.27\%, and eliminates CJK token leaks. Deduplication excluded \texttt{bypkt/thai\_handwritten\_datasets} after all 10,000 texts overlapped \texttt{iApp}. ShortGPT 16-layer recovery (Phase 2B, kept blocks \texttt{[0, 1, 3, 5]}) improves in-domain speed and Micro-CER, but single-domain SFT narrows unseen generalization on digits and multi-line prompts. Next runs will pair mixed-domain recovery SFT with logit knowledge distillation from the 645M checkpoint before evaluating 12-layer pruning (${\sim}396$M).
 
 \end{document}
